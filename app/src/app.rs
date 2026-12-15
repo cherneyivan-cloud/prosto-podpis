@@ -319,6 +319,7 @@ pub struct CryptoLineApp {
     verify_docs: Vec<PathBuf>,
     verify_sigs: Vec<PathBuf>,
     verify_items: Vec<VerifyItem>,
+    hide_self_signed: bool,
 
     confirm_delete: bool,
     titlebar_applied: bool,
@@ -414,6 +415,7 @@ impl Default for CryptoLineApp {
             verify_docs: Vec::new(),
             verify_sigs: Vec::new(),
             verify_items: Vec::new(),
+            hide_self_signed: true,
             confirm_delete: false,
             titlebar_applied: false,
             logo: None,
@@ -2082,6 +2084,17 @@ impl CryptoLineApp {
             if secondary_button(ui, "Импортировать файл", Icon::Plus).clicked() {
                 self.import_certificate_file();
             }
+            ui.add_space(4.0);
+            if check_box(ui, &mut self.hide_self_signed, "Скрыть самоподписанные")
+                .on_hover_text("Сертификаты, выданные самим себе (тестовые, dev-сборки), не показываются")
+                .changed()
+            {
+                if self.hide_self_signed {
+                    self.drop_self_signed_store_certs();
+                } else {
+                    self.load_certs_from_store();
+                }
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!(
@@ -3601,6 +3614,7 @@ impl CryptoLineApp {
                 let _ = std::fs::remove_file(&out_file);
 
                 let mut count = 0;
+                let mut skipped = 0usize;
                 for line in content.lines() {
                     if !line.contains("CERT_START|") || !line.contains("|CERT_END") {
                         continue;
@@ -3615,6 +3629,14 @@ impl CryptoLineApp {
                     let subject = self.format_person(&self.extract_cn_from_dn(parts[0]));
                     let thumbprint = parts[1].trim().to_string();
                     let issuer = self.extract_cn_from_dn(parts[2]);
+                    // Самоподписанные (subject == issuer) — тестовые, dev-сборки:
+                    // по умолчанию не показываем.
+                    if self.hide_self_signed
+                        && subject.trim().eq_ignore_ascii_case(issuer.trim())
+                    {
+                        skipped += 1;
+                        continue;
+                    }
                     let valid_until = parts
                         .get(3)
                         .map(|s| s.trim().to_string())
@@ -3639,7 +3661,16 @@ impl CryptoLineApp {
                     count += 1;
                 }
                 self.message = if count > 0 {
-                    format!("Загружено сертификатов из системного хранилища: {}", count)
+                    if skipped > 0 {
+                        format!(
+                            "Загружено сертификатов из системного хранилища: {} · скрыто самоподписанных: {}",
+                            count, skipped
+                        )
+                    } else {
+                        format!("Загружено сертификатов из системного хранилища: {}", count)
+                    }
+                } else if skipped > 0 {
+                    format!("Скрыто самоподписанных сертификатов: {}", skipped)
                 } else {
                     "В хранилище CurrentUser\\My сертификаты не найдены".to_string()
                 };
@@ -3648,6 +3679,34 @@ impl CryptoLineApp {
             Ok(_) => {
                 self.message = "Не удалось прочитать хранилище сертификатов".to_string()
             }
+        }
+    }
+
+    /// Убирает из списка самоподписанные сертификаты, загруженные из хранилища.
+    fn drop_self_signed_store_certs(&mut self) {
+        let mut keep: Vec<CertEntry> = Vec::with_capacity(self.certificates.len());
+        let mut map: Vec<Option<usize>> = Vec::with_capacity(self.certificates.len());
+        for cert in &self.certificates {
+            let self_signed = cert.file_path.is_none()
+                && cert.subject.trim().eq_ignore_ascii_case(cert.issuer.trim());
+            if self_signed {
+                map.push(None);
+            } else {
+                map.push(Some(keep.len()));
+                keep.push(cert.clone());
+            }
+        }
+        let removed = self.certificates.len() - keep.len();
+        self.selected_certs = self
+            .selected_certs
+            .iter()
+            .filter_map(|i| map.get(*i).copied().flatten())
+            .collect();
+        self.selected_certs.sort_unstable();
+        self.selected_certs.dedup();
+        self.certificates = keep;
+        if removed > 0 {
+            self.message = format!("Скрыто самоподписанных сертификатов: {}", removed);
         }
     }
 
@@ -4667,6 +4726,56 @@ fn list_row(ui: &mut Ui, selected: bool, title: &str, subtitle: &str) -> Respons
     }
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Компактный чекбокс: квадрат с галочкой + подпись. Возвращает Response
+/// с `changed() == true`, если состояние переключили.
+fn check_box(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
+    let text_w = ui.fonts(|f| {
+        f.layout_no_wrap(label.to_string(), theme::regular(13.0), TEXT_SOFT)
+            .size()
+            .x
+    });
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(26.0 + text_w + 8.0, 32.0), Sense::hover());
+    let id = ui.id().with(("check", label));
+    let mut resp = ui.interact(rect, id, Sense::click());
+
+    let t = ease_out_cubic(ui.ctx().animate_bool_with_time(id.with("anim"), *value, dur(FAST)));
+    let box_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + 9.0, rect.center().y),
+        Vec2::splat(16.0),
+    );
+    let p = ui.painter();
+    p.rect_filled(box_rect, Rounding::same(4.0), lerp_color(BG_SUNKEN, ACCENT, t));
+    p.rect_stroke(
+        box_rect,
+        Rounding::same(4.0),
+        Stroke::new(1.2, lerp_color(DIVIDER, ACCENT, t)),
+    );
+    if t > 0.05 {
+        icons::paint(
+            p,
+            box_rect.shrink(3.0),
+            Icon::Check,
+            Color32::WHITE.gamma_multiply(t),
+            1.8,
+        );
+    }
+    p.text(
+        Pos2::new(box_rect.right() + 8.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::regular(13.0),
+        lerp_color(TEXT_MUTED, TEXT, t),
+    );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        *value = !*value;
+        resp.changed = true;
     }
     resp
 }

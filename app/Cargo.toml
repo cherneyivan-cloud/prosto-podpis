@@ -1,6 +1,6 @@
-[package]
+﻿[package]
 name = "cryptoline-standalone"
-version = "1.2.4"
+version = "1.2.5"
 edition = "2021"
 rust-version = "1.85"
 
@@ -11,13 +11,13 @@ path = "src/main.rs"
 [dependencies]
 egui = "0.27"
 eframe = "0.27"
-rfd = "0.14"  # Диалоги файлов
-raw-window-handle = "0.6"  # HWND окна для Win32-хелперов
+rfd = "0.14"  # Р”РёР°Р»РѕРіРё С„Р°Р№Р»РѕРІ
+raw-window-handle = "0.6"  # HWND РѕРєРЅР° РґР»СЏ Win32-С…РµР»РїРµСЂРѕРІ
 
-# Криптография
+# РљСЂРёРїС‚РѕРіСЂР°С„РёСЏ
 sha2 = "0.10"
 
-# Утилиты
+# РЈС‚РёР»РёС‚С‹
 zip = "0.6"
 chrono = "0.4"
 base64 = "0.22"
