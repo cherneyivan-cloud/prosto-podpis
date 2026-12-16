@@ -38,6 +38,10 @@ const LARGE_FILE_BYTES: u64 = 50 * 1024 * 1024;
 /// Строгая проверка подписей — не больше 80 МБ на файл.
 const VERIFY_MAX_BYTES: u64 = 80 * 1024 * 1024;
 
+/// Предупреждение о несовместимом с сайтом gge.ru формате подписи.
+const GGE_FORMAT_WARNING: &str =
+    "Данный формат подписи не поддерживается на сайте gge.ru";
+
 /// Размер кнопок на полосе заголовка.
 const CAPTION_BUTTON_W: f32 = 46.0;
 const CAPTION_BUTTON_H: f32 = 34.0;
@@ -408,10 +412,10 @@ impl Default for CryptoLineApp {
             panel_collapsed: false,
             sidebar_open: true,
             detached: true,
-            separate_files: false,
+            separate_files: true,
             pack_zip: false,
             format: SigFormat::Sig,
-            encoding: SigEncoding::Base64,
+            encoding: SigEncoding::Der,
             hash_pending: None,
             hash_rx: None,
             sign_rx: None,
@@ -1885,16 +1889,31 @@ impl CryptoLineApp {
         self.cert_pills(ui);
 
         ui.add_space(14.0);
-        toggle_row(ui, &mut self.detached, "Открепленная подпись").on_hover_text(
-            "Включено — подпись отдельным файлом.\nВыключено — содержимое документа вкладывается в файл подписи (присоединенная подпись).",
-        );
+        let mut format_changed = false;
+        if toggle_row(ui, &mut self.detached, "Открепленная подпись")
+            .on_hover_text(
+                "Включено — подпись отдельным файлом.\nВыключено — содержимое документа вкладывается в файл подписи (присоединенная подпись).",
+            )
+            .clicked()
+        {
+            format_changed = true;
+        }
         ui.add_space(5.0);
-        toggle_row(ui, &mut self.separate_files, "Каждая в отдельный файл").on_hover_text(
-            "Включено — отдельный файл подписи на каждый сертификат.\nВыключено — одна общая подпись со всеми подписантами.",
-        );
+        if toggle_row(ui, &mut self.separate_files, "Каждая в отдельный файл")
+            .on_hover_text(
+                "Включено — отдельный файл подписи на каждый сертификат.\nВыключено — одна общая подпись со всеми подписантами.",
+            )
+            .clicked()
+        {
+            format_changed = true;
+        }
         ui.add_space(5.0);
-        toggle_row(ui, &mut self.pack_zip, "Упаковать в ZIP")
-            .on_hover_text("Дополнительно упаковать файлы подписей в ZIP-архив.");
+        if toggle_row(ui, &mut self.pack_zip, "Упаковать в ZIP")
+            .on_hover_text("Дополнительно упаковать файлы подписей в ZIP-архив.")
+            .clicked()
+        {
+            format_changed = true;
+        }
 
         ui.add_space(10.0);
         ui.label(
@@ -1922,7 +1941,9 @@ impl CryptoLineApp {
                         .color(text_muted()),
                 );
                 ui.add_space(2.0);
-                encoding_combo(ui, &mut self.encoding, 116.0);
+                if encoding_combo(ui, &mut self.encoding, 116.0).is_some() {
+                    format_changed = true;
+                }
             });
             ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
                 if self.signing.is_some() {
@@ -1944,6 +1965,56 @@ impl CryptoLineApp {
                 }
             });
         });
+        if format_changed {
+            if self.format_supported_by_gge() {
+                if self.message.as_str() == GGE_FORMAT_WARNING {
+                    self.message =
+                        "Формат подписи подходит для загрузки на сайт gge.ru".to_string();
+                }
+            } else {
+                self.message = GGE_FORMAT_WARNING.to_string();
+            }
+        }
+        if !self.format_supported_by_gge() {
+            ui.add_space(8.0);
+            egui::Frame::none()
+                .fill(bg_sunken())
+                .stroke(Stroke::new(
+                    1.0,
+                    Color32::from_rgba_unmultiplied(amber().r(), amber().g(), amber().b(), 90),
+                ))
+                .rounding(Rounding::same(9.0))
+                .inner_margin(Margin {
+                    left: 10.0,
+                    right: 10.0,
+                    top: 8.0,
+                    bottom: 8.0,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(GGE_FORMAT_WARNING)
+                            .font(theme::regular(11.5))
+                            .color(amber()),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(
+                            "Требуется: откреплённая подпись · отдельный файл на сертификат · DER.",
+                        )
+                        .font(theme::regular(11.0))
+                        .color(text_muted()),
+                    );
+                });
+        }
+    }
+
+    /// Поддерживает ли текущий формат подписи загрузку на gge.ru.
+    fn format_supported_by_gge(&self) -> bool {
+        self.detached
+            && self.separate_files
+            && !self.pack_zip
+            && self.encoding == SigEncoding::Der
     }
 
     /// Подпись под тумблерами: что именно получится в результате.
@@ -5507,27 +5578,32 @@ fn format_combo(ui: &mut Ui, format: &mut SigFormat, width: f32) {
     });
 }
 
-fn encoding_combo(ui: &mut Ui, encoding: &mut SigEncoding, width: f32) {
+/// Возвращает выбранную кодировку, если пользователь её изменил.
+fn encoding_combo(ui: &mut Ui, encoding: &mut SigEncoding, width: f32) -> Option<SigEncoding> {
     let id = egui::Id::new("sig_encoding_popup");
     let resp = dropdown_button(ui, encoding.label(), width, true);
     if resp.clicked() {
         ui.memory_mut(|m| m.open_popup(id));
     }
+    let mut picked = None;
     egui::popup_below_widget(ui, id, &resp, |ui| {
         ui.set_min_width(width - 12.0);
         for e in [SigEncoding::Base64, SigEncoding::Der] {
-            if ui
-                .selectable_label(
-                    *encoding == e,
-                    RichText::new(e.label()).font(theme::regular(13.0)),
-                )
-                .clicked()
-            {
+            let mut item = ui.selectable_label(
+                *encoding == e,
+                RichText::new(e.label()).font(theme::regular(13.0)),
+            );
+            if e == SigEncoding::Base64 {
+                item = item.on_hover_text(GGE_FORMAT_WARNING);
+            }
+            if item.clicked() {
                 *encoding = e;
+                picked = Some(e);
                 ui.memory_mut(|m| m.close_popup());
             }
         }
     });
+    picked
 }
 
 fn toggle_row(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
