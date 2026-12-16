@@ -41,6 +41,9 @@ const VERIFY_MAX_BYTES: u64 = 80 * 1024 * 1024;
 /// Предупреждение о несовместимом с сайтом gge.ru формате подписи.
 const GGE_FORMAT_WARNING: &str =
     "Данный формат подписи не поддерживается на сайте gge.ru";
+/// Предупреждение при выборе типа файла `.p7s`.
+const GGE_TYPE_WARNING: &str =
+    "Данный тип подписи не поддерживается на сайте gge.ru";
 
 /// Размер кнопок на полосе заголовка.
 const CAPTION_BUTTON_W: f32 = 46.0;
@@ -1931,7 +1934,9 @@ impl CryptoLineApp {
                         .color(text_muted()),
                 );
                 ui.add_space(2.0);
-                format_combo(ui, &mut self.format, 110.0);
+                if format_combo(ui, &mut self.format, 110.0).is_some() {
+                    format_changed = true;
+                }
             });
             ui.add_space(8.0);
             ui.vertical(|ui| {
@@ -1967,15 +1972,18 @@ impl CryptoLineApp {
         });
         if format_changed {
             if self.format_supported_by_gge() {
-                if self.message.as_str() == GGE_FORMAT_WARNING {
+                if self.message.as_str() == GGE_FORMAT_WARNING
+                    || self.message.as_str() == GGE_TYPE_WARNING
+                {
                     self.message =
                         "Формат подписи подходит для загрузки на сайт gge.ru".to_string();
                 }
             } else {
-                self.message = GGE_FORMAT_WARNING.to_string();
+                self.message = self.gge_warning().to_string();
             }
         }
         if !self.format_supported_by_gge() {
+            let warning = self.gge_warning();
             ui.add_space(8.0);
             egui::Frame::none()
                 .fill(bg_sunken())
@@ -1993,14 +2001,14 @@ impl CryptoLineApp {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
-                        RichText::new(GGE_FORMAT_WARNING)
+                        RichText::new(warning)
                             .font(theme::regular(11.5))
                             .color(amber()),
                     );
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(
-                            "Требуется: откреплённая подпись · отдельный файл на сертификат · DER.",
+                            "Требуется: формат .sig · откреплённая подпись · отдельный файл на сертификат · DER.",
                         )
                         .font(theme::regular(11.0))
                         .color(text_muted()),
@@ -2011,10 +2019,20 @@ impl CryptoLineApp {
 
     /// Поддерживает ли текущий формат подписи загрузку на gge.ru.
     fn format_supported_by_gge(&self) -> bool {
-        self.detached
+        self.format == SigFormat::Sig
+            && self.detached
             && self.separate_files
             && !self.pack_zip
             && self.encoding == SigEncoding::Der
+    }
+
+    /// Текст предупреждения для текущего несовместимого формата.
+    fn gge_warning(&self) -> &'static str {
+        if self.format == SigFormat::P7s {
+            GGE_TYPE_WARNING
+        } else {
+            GGE_FORMAT_WARNING
+        }
     }
 
     /// Подпись под тумблерами: что именно получится в результате.
@@ -5555,27 +5573,32 @@ fn dropdown_button(ui: &mut Ui, label: &str, width: f32, filled: bool) -> Respon
     resp
 }
 
-fn format_combo(ui: &mut Ui, format: &mut SigFormat, width: f32) {
+/// Возвращает выбранный формат, если пользователь его изменил.
+fn format_combo(ui: &mut Ui, format: &mut SigFormat, width: f32) -> Option<SigFormat> {
     let id = egui::Id::new("sig_format_popup");
     let resp = dropdown_button(ui, format.label(), width, true);
     if resp.clicked() {
         ui.memory_mut(|m| m.open_popup(id));
     }
+    let mut picked = None;
     egui::popup_below_widget(ui, id, &resp, |ui| {
         ui.set_min_width(width - 12.0);
         for f in [SigFormat::Sig, SigFormat::P7s] {
-            if ui
-                .selectable_label(
-                    *format == f,
-                    RichText::new(f.label()).font(theme::regular(13.0)),
-                )
-                .clicked()
-            {
+            let mut item = ui.selectable_label(
+                *format == f,
+                RichText::new(f.label()).font(theme::regular(13.0)),
+            );
+            if f == SigFormat::P7s {
+                item = item.on_hover_text(GGE_TYPE_WARNING);
+            }
+            if item.clicked() {
                 *format = f;
+                picked = Some(f);
                 ui.memory_mut(|m| m.close_popup());
             }
         }
     });
+    picked
 }
 
 /// Возвращает выбранную кодировку, если пользователь её изменил.
