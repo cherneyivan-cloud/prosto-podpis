@@ -179,10 +179,15 @@ impl CmsBuilder {
 
         let cert_hash = Self::encode_octet_string(cert_digest)?;
 
-        // GeneralNames ::= [4] directoryName (полное имя издателя).
-        let issuer_name = Self::encode_implicit_primitive(0xA4, &cert.issuer)?;
+        // IssuerSerial ::= SEQUENCE { issuer GeneralNames, serialNumber INTEGER }
+        // GeneralNames ::= SEQUENCE OF GeneralName, где directoryName — [4] EXPLICIT Name.
+        // Внешняя SEQUENCE обязательна: без неё BouncyCastle (и другие парсеры)
+        // получают вместо GeneralNames тег [4] (DLTaggedObject) и падают с
+        // «unknown object in getInstance: org.bouncycastle.asn1.DLTaggedObject».
+        let directory_name = Self::encode_implicit_primitive(0xA4, &cert.issuer)?;
+        let general_names = Self::encode_sequence(&[directory_name])?;
         let serial = Self::encode_integer_raw(&cert.serial)?;
-        let issuer_serial = Self::encode_sequence(&[issuer_name, serial])?;
+        let issuer_serial = Self::encode_sequence(&[general_names, serial])?;
 
         let ess_cert_id = Self::encode_sequence(&[hash_alg, cert_hash, issuer_serial])?;
         let certs = Self::encode_sequence(&[ess_cert_id])?;
@@ -428,5 +433,25 @@ mod tests {
         let implicit = CmsBuilder::retag_as_implicit(&set, 0xA0).unwrap();
         assert_eq!(implicit[0], 0xA0);
         assert_eq!(&implicit[1..], &set[1..]);
+    }
+
+    #[test]
+    fn test_signing_certificate_v2_issuer_serial_has_general_names() {
+        let cert = CertParts {
+            serial: vec![0x01],
+            // Произвольный DER Name (RDNSequence).
+            issuer: vec![0x30, 0x03, 0x31, 0x01, 0x05],
+            subject: Vec::new(),
+            public_key: Vec::new(),
+        };
+        let attr = CmsBuilder::build_signing_certificate_v2_attr(&cert, &[0u8; 32]).unwrap();
+        // IssuerSerial ::= SEQUENCE { issuer GeneralNames SEQUENCE { [4] Name }, serial }
+        let expected = [
+            0x30, 0x0C, 0x30, 0x07, 0xA4, 0x05, 0x30, 0x03, 0x31, 0x01, 0x05, 0x02, 0x01, 0x01,
+        ];
+        assert!(
+            attr.windows(expected.len()).any(|w| w == expected),
+            "issuerSerial должен содержать GeneralNames SEQUENCE вокруг [4] Name"
+        );
     }
 }
