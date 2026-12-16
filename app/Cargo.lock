@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "cryptoline-standalone"
-version = "1.0.0"
+version = "1.2.8"
 dependencies = [
  "base64",
  "chrono",
@@ -1116,6 +1116,7 @@ dependencies = [
  "objc",
  "parking_lot",
  "percent-encoding",
+ "pollster",
  "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "static_assertions",
@@ -1124,6 +1125,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "web-time",
+ "wgpu",
  "winapi",
  "winit",
 ]
@@ -3805,6 +3807,7 @@ dependencies = [
  "cfg_aliases 0.1.1",
  "js-sys",
  "log",
+ "naga",
  "parking_lot",
  "profiling",
  "raw-window-handle 0.6.2",
@@ -3854,6 +3857,7 @@ dependencies = [
  "arrayvec",
  "ash",
  "bitflags 2.13.2",
+ "block",
  "cfg_aliases 0.1.1",
  "core-graphics-types",
  "glow",

@@ -17,15 +17,37 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXE_NAME: &str = "Podpis.exe";
 const CLI_NAME: &str = "Podpis-cli.exe";
 const PDF_NAME: &str = "Просто подпись — инструкция.pdf";
+const SIMPLE_DIR: &str = "simple";
+const SIMPLE_EXE_NAME: &str = "Podpis-Simple.exe";
+const SIMPLE_SHORTCUT_NAME: &str = "Просто Подпись (без видеокарты)";
 const UNINSTALL_NAME: &str = "uninstall.exe";
 const REG_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ProstoPodpis";
 
 /// Не показывать консольные окна дочерних процессов.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-static APP_EXE: &[u8] = include_bytes!("../payload/Podpis.exe");
-static APP_CLI: &[u8] = include_bytes!("../payload/Podpis-cli.exe");
-static APP_PDF: &[u8] = include_bytes!("../payload/manual.pdf");
+/// Сжатый архив с файлами программы (собирается в build.rs из payload/).
+static PAYLOAD_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.zip"));
+
+/// Имя файла в архиве → путь относительно папки установки.
+const PAYLOAD_FILES: &[(&str, &str)] = &[
+    ("Podpis.exe", "Podpis.exe"),
+    ("Podpis-cli.exe", "Podpis-cli.exe"),
+    ("manual.pdf", PDF_NAME),
+    ("Podpis-Simple.exe", "simple/Podpis-Simple.exe"),
+    ("opengl32.dll", "simple/opengl32.dll"),
+    ("libgallium_wgl.dll", "simple/libgallium_wgl.dll"),
+];
+
+/// Все файлы программы, которые нужно убрать при откате или удалении.
+const INSTALLED_FILES: &[&str] = &[
+    EXE_NAME,
+    CLI_NAME,
+    PDF_NAME,
+    "simple/Podpis-Simple.exe",
+    "simple/opengl32.dll",
+    "simple/libgallium_wgl.dll",
+];
 
 // --- Win32 MessageBox -------------------------------------------------------
 
@@ -102,15 +124,14 @@ fn run_powershell(script: &str) -> Result<(), String> {
 
 // --- Установка --------------------------------------------------------------
 
-fn write_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).map_err(|e| format!("{}: {}", path.display(), e))
-}
-
 fn create_shortcuts(dir: &Path) -> Result<(), String> {
     let exe = dir.join(EXE_NAME);
     let exe = exe.to_string_lossy();
     let workdir = dir.to_string_lossy();
+    let simple_dir = dir.join(SIMPLE_DIR);
+    let simple_exe = simple_dir.join(SIMPLE_EXE_NAME);
+    let simple_exe = simple_exe.to_string_lossy();
+    let simple_workdir = simple_dir.to_string_lossy();
 
     let script = format!(
         "$W=New-Object -ComObject WScript.Shell; \
@@ -119,10 +140,16 @@ fn create_shortcuts(dir: &Path) -> Result<(), String> {
          $name={name}; \
          foreach($p in @((Join-Path $d ($name + '.lnk')),(Join-Path $m ($name + '.lnk')))){{ \
            $s=$W.CreateShortcut($p); $s.TargetPath={exe}; $s.WorkingDirectory={dir}; \
-           $s.IconLocation=({exe} + ',0'); $s.Description=$name; $s.Save() }}",
+           $s.IconLocation=({exe} + ',0'); $s.Description=$name; $s.Save() }}; \
+         $sp=Join-Path $m ({sname} + '.lnk'); \
+         $s=$W.CreateShortcut($sp); $s.TargetPath={simple_exe}; $s.WorkingDirectory={simple_dir}; \
+         $s.IconLocation=({simple_exe} + ',0'); $s.Description={sname}; $s.Save()",
         name = ps_quote(APP_NAME),
         exe = ps_quote(&exe),
         dir = ps_quote(&workdir),
+        sname = ps_quote(SIMPLE_SHORTCUT_NAME),
+        simple_exe = ps_quote(&simple_exe),
+        simple_dir = ps_quote(&simple_workdir),
     );
 
     run_powershell(&script)
@@ -175,14 +202,31 @@ fn write_registry(dir: &Path, size_kb: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// Копирует файлы программы. При ошибке вызывающий код откатывает установку.
-fn install_files(dir: &Path) -> Result<(), String> {
+/// Распаковывает файлы программы из встроенного архива. Возвращает их общий размер.
+/// При ошибке вызывающий код откатывает установку.
+fn install_files(dir: &Path) -> Result<u64, String> {
     std::fs::create_dir_all(dir)
         .map_err(|e| format!("не удалось создать {}: {}", dir.display(), e))?;
 
-    write_file(dir, EXE_NAME, APP_EXE)?;
-    write_file(dir, CLI_NAME, APP_CLI)?;
-    write_file(dir, PDF_NAME, APP_PDF)?;
+    let reader = std::io::Cursor::new(PAYLOAD_ZIP);
+    let mut archive = zip::ZipArchive::new(reader)
+        .map_err(|e| format!("архив установки повреждён: {}", e))?;
+    let mut total = 0u64;
+    for (source, destination) in PAYLOAD_FILES {
+        let mut entry = archive
+            .by_name(source)
+            .map_err(|e| format!("в установщике нет файла {}: {}", source, e))?;
+        let path = dir.join(destination);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("не удалось создать {}: {}", parent.display(), e))?;
+        }
+        let mut out = std::fs::File::create(&path)
+            .map_err(|e| format!("не удалось записать {}: {}", path.display(), e))?;
+        std::io::copy(&mut entry, &mut out)
+            .map_err(|e| format!("не удалось распаковать {}: {}", path.display(), e))?;
+        total += entry.size();
+    }
 
     // Деинсталлятор — копия этого файла.
     let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -192,13 +236,15 @@ fn install_files(dir: &Path) -> Result<(), String> {
         std::fs::write(&uninstall_path, bytes).map_err(|e| e.to_string())?;
     }
 
-    Ok(())
+    Ok(total)
 }
 
 fn rollback(dir: &Path, remove_dir: bool) {
-    for name in [EXE_NAME, CLI_NAME, PDF_NAME, UNINSTALL_NAME] {
+    for name in INSTALLED_FILES {
         let _ = std::fs::remove_file(dir.join(name));
     }
+    let _ = std::fs::remove_file(dir.join(UNINSTALL_NAME));
+    let _ = std::fs::remove_dir(dir.join(SIMPLE_DIR));
     if remove_dir {
         let _ = std::fs::remove_dir(dir);
     }
@@ -209,11 +255,11 @@ fn install() -> Result<PathBuf, String> {
     let created_dir = !dir.exists();
 
     let result = install_files(&dir)
-        .and_then(|()| create_shortcuts(&dir))
-        .and_then(|()| {
-            let size_kb = (APP_EXE.len() + APP_CLI.len() + APP_PDF.len()) as u64 / 1024;
-            write_registry(&dir, size_kb)
-        });
+        .and_then(|size| {
+            create_shortcuts(&dir)?;
+            Ok(size)
+        })
+        .and_then(|size| write_registry(&dir, size / 1024));
 
     if let Err(e) = result {
         rollback(&dir, created_dir);
@@ -230,10 +276,12 @@ fn remove_shortcuts() {
         "$d=[Environment]::GetFolderPath('Desktop'); \
          $m=[Environment]::GetFolderPath('Programs'); \
          $name={name}; \
-         foreach($p in @((Join-Path $d ($name + '.lnk')),(Join-Path $m ($name + '.lnk')))){{ \
+         $sname={sname}; \
+         foreach($p in @((Join-Path $d ($name + '.lnk')),(Join-Path $m ($name + '.lnk')),(Join-Path $m ($sname + '.lnk')))){{ \
            if (Test-Path $p) {{ Remove-Item -LiteralPath $p -Force }} }}; \
          $f=Join-Path $m $name; if (Test-Path $f) {{ Remove-Item -LiteralPath $f -Recurse -Force }}",
-        name = ps_quote(APP_NAME)
+        name = ps_quote(APP_NAME),
+        sname = ps_quote(SIMPLE_SHORTCUT_NAME),
     );
     let _ = run_powershell(&script);
 }
@@ -246,9 +294,10 @@ fn uninstall() -> Result<(), String> {
         .args(["delete", REG_KEY, "/f"])
         .status();
 
-    for name in [EXE_NAME, CLI_NAME, PDF_NAME] {
+    for name in INSTALLED_FILES {
         let _ = std::fs::remove_file(dir.join(name));
     }
+    let _ = std::fs::remove_dir(dir.join(SIMPLE_DIR));
 
     // Папку удалит cmd после выхода процесса: сам файл занят.
     let dir_arg = dir.to_string_lossy().into_owned();
@@ -302,7 +351,7 @@ fn main() {
 
     let dir = install_dir();
     let question = format!(
-        "Установить «{}» для текущего пользователя?\n\nПапка: {}\n\nПрава администратора не нужны.",
+        "Установить «{}» для текущего пользователя?\n\nПапка: {}\n\nБудут установлены обычная и простая (без видеокарты) версии.\nПрава администратора не нужны.",
         APP_NAME,
         dir.display()
     );

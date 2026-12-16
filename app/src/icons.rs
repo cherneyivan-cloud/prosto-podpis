@@ -31,6 +31,7 @@ pub enum Icon {
     Restore,
     Menu,
     Usb,
+    Refresh,
 }
 
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, width: f32) {
@@ -268,6 +269,30 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, wi
                 Rounding::same(s * 0.02),
                 stroke,
             );
+        }
+        Icon::Refresh => {
+            // Круговая стрелка перезапуска.
+            let c = Pos2::new(x(0.5), y(0.5));
+            let r = s * 0.29;
+            let start = -2.55_f32;
+            let sweep = 5.1_f32;
+            let steps = 30;
+            let mut pts = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let a = start + sweep * (i as f32 / steps as f32);
+                pts.push(Pos2::new(c.x + r * a.cos(), c.y + r * a.sin()));
+            }
+            painter.add(Shape::line(pts, stroke));
+            let a = start + sweep;
+            let tip = Pos2::new(c.x + r * a.cos(), c.y + r * a.sin());
+            let tx = -a.sin();
+            let ty = a.cos();
+            let h = s * 0.15;
+            let bx = tip.x - tx * h;
+            let by = tip.y - ty * h;
+            let w = h * 0.62;
+            painter.line_segment([tip, Pos2::new(bx - ty * w, by + tx * w)], stroke);
+            painter.line_segment([tip, Pos2::new(bx + ty * w, by - tx * w)], stroke);
         }
     }
 }

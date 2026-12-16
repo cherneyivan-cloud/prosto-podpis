@@ -321,6 +321,10 @@ pub struct CryptoLineApp {
     verify_items: Vec<VerifyItem>,
     hide_self_signed: bool,
     light_theme: bool,
+    /// Сохранённый выбор режима графики: true — простая (без видеокарты).
+    simple_pref: bool,
+    /// Запущена ли сейчас простая версия.
+    simple_now: bool,
 
     confirm_delete: bool,
     titlebar_applied: bool,
@@ -418,6 +422,8 @@ impl Default for CryptoLineApp {
             verify_items: Vec::new(),
             hide_self_signed: true,
             light_theme: crate::theme::is_light(),
+            simple_pref: crate::settings::simple_saved(),
+            simple_now: crate::settings::simple_active(),
             confirm_delete: false,
             titlebar_applied: false,
             logo: None,
@@ -2747,6 +2753,78 @@ impl CryptoLineApp {
                         }
                     }
                 });
+
+                ui.add_space(18.0);
+                ui.label(
+                    RichText::new("Режим графики")
+                        .font(theme::regular(12.5))
+                        .color(text_muted()),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let mut chosen: Option<bool> = None;
+                    if theme_option(ui, "Обычная", !self.simple_pref).clicked() {
+                        chosen = Some(false);
+                    }
+                    ui.add_space(6.0);
+                    if theme_option(ui, "Простая (без видеокарты)", self.simple_pref).clicked() {
+                        chosen = Some(true);
+                    }
+                    if let Some(simple) = chosen {
+                        if simple != self.simple_pref {
+                            self.simple_pref = simple;
+                            crate::settings::set_simple_saved(simple);
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "Простая версия рисует интерфейс на процессоре (программный OpenGL) и работает без видеокарты. Обычная — быстрее.",
+                    )
+                    .font(theme::regular(12.0))
+                    .color(text_muted()),
+                );
+                if self.simple_pref != self.simple_now {
+                    ui.add_space(8.0);
+                    let current = if self.simple_now { "простая" } else { "обычная" };
+                    let next = if self.simple_pref { "простую" } else { "обычную" };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "Сейчас запущена {} версия. Для перехода на {} перезапустите программу.",
+                                current, next
+                            ))
+                            .font(theme::regular(12.0))
+                            .color(amber()),
+                        );
+                        ui.add_space(4.0);
+                        if accent_button(ui, "Перезапустить", Icon::Refresh).clicked() {
+                            let (normal_exe, simple_exe) = crate::settings::exe_paths();
+                            let target = if self.simple_pref && simple_exe.is_file() {
+                                simple_exe
+                            } else {
+                                normal_exe
+                            };
+                            if target.is_file() {
+                                match crate::settings::launch(&target, &[]) {
+                                    Ok(()) => {
+                                        ui.ctx()
+                                            .send_viewport_cmd(egui::ViewportCommand::Close);
+                                    }
+                                    Err(e) => {
+                                        self.message =
+                                            format!("Не удалось перезапустить: {}", e);
+                                    }
+                                }
+                            } else {
+                                self.message =
+                                    "Не найден исполняемый файл версии — переустановите программу"
+                                        .to_string();
+                            }
+                        }
+                    });
+                }
             });
 
         ui.add_space(16.0);
@@ -3256,10 +3334,24 @@ impl CryptoLineApp {
 
 impl CryptoLineApp {
     fn cli_path(&self) -> PathBuf {
-        std::env::current_exe()
+        let Some(dir) = std::env::current_exe()
             .ok()
-            .and_then(|e| e.parent().map(|d| d.join("Podpis-cli.exe")))
-            .unwrap_or_else(|| PathBuf::from("Podpis-cli.exe"))
+            .and_then(|e| e.parent().map(PathBuf::from))
+        else {
+            return PathBuf::from("Podpis-cli.exe");
+        };
+        // В простой версии exe лежит в подпапке simple, а CLI — уровнем выше.
+        let local = dir.join("Podpis-cli.exe");
+        if local.exists() {
+            return local;
+        }
+        if let Some(parent) = dir.parent() {
+            let up = parent.join("Podpis-cli.exe");
+            if up.exists() {
+                return up;
+            }
+        }
+        local
     }
 
     /// Ctrl+A — выбрать все файлы в текущей выборке.
@@ -5009,19 +5101,28 @@ fn action_button(ui: &mut Ui, icon: Icon) -> Response {
         2.0,
     );
 
-    // Мягкая пульсация готовности к подписанию.
-    let time = ui.input(|i| i.time) as f32;
-    let pulse = (time * 2.2).sin() * 0.5 + 0.5;
-    p.circle_stroke(
-        rect.center(),
-        radius + 2.0 + pulse * 5.0,
-        Stroke::new(
-            1.4,
-            Color32::from_rgba_unmultiplied(0x4B, 0x6B, 0xFB, (46.0 * (1.0 - pulse)) as u8),
-        ),
-    );
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(50));
+    // Мягкая пульсация готовности к подписанию. В простой версии (рендеринг
+    // на процессоре) не анимируем, чтобы не перерисовывать окно постоянно.
+    if crate::settings::simple_active() {
+        p.circle_stroke(
+            rect.center(),
+            radius + 2.0,
+            Stroke::new(1.4, Color32::from_rgba_unmultiplied(0x4B, 0x6B, 0xFB, 46)),
+        );
+    } else {
+        let time = ui.input(|i| i.time) as f32;
+        let pulse = (time * 2.2).sin() * 0.5 + 0.5;
+        p.circle_stroke(
+            rect.center(),
+            radius + 2.0 + pulse * 5.0,
+            Stroke::new(
+                1.4,
+                Color32::from_rgba_unmultiplied(0x4B, 0x6B, 0xFB, (46.0 * (1.0 - pulse)) as u8),
+            ),
+        );
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50));
+    }
 
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
