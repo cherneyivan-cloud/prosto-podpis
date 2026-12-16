@@ -2078,9 +2078,14 @@ impl CryptoLineApp {
         ui.add_space(16.0);
 
         ui.horizontal(|ui| {
-            if accent_button(ui, "Системное хранилище", Icon::Download).clicked() {
+            if accent_button(ui, "Внешний носитель (USB-токен)", Icon::Usb).clicked() {
+                self.import_from_external();
+            }
+            ui.add_space(4.0);
+            if secondary_button(ui, "Системное хранилище", Icon::Download).clicked() {
                 self.load_certs_from_store();
             }
+            ui.add_space(4.0);
             if secondary_button(ui, "Импортировать файл", Icon::Plus).clicked() {
                 self.import_certificate_file();
             }
@@ -3710,38 +3715,35 @@ impl CryptoLineApp {
         }
     }
 
-    fn import_certificate_file(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Сертификаты", &["der", "cer", "pem", "crt"])
-            .set_title("Импортировать сертификат")
-            .pick_file()
-        else {
-            self.message = "Импорт отменён".to_string();
-            return;
-        };
-
-        let data = match std::fs::read(&path) {
-            Ok(d) => d,
-            Err(e) => {
-                self.message = format!("Ошибка чтения файла: {}", e);
-                return;
-            }
-        };
-
-        let cert_file = std::env::temp_dir().join(format!(
-            "cryptoline_cert_{}.der",
-            self.certificates.len() + 1
-        ));
-        if let Err(e) = std::fs::write(&cert_file, &data) {
-            self.message = format!("Ошибка сохранения сертификата: {}", e);
-            return;
-        }
-
+    /// Добавляет сертификат из файла в список. `Ok(false)` — такой файл уже есть.
+    fn add_cert_from_file(&mut self, path: &Path, source: &str) -> Result<bool, String> {
         let filename = path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
+        let data = std::fs::read(path).map_err(|e| format!("Ошибка чтения файла: {}", e))?;
+        // Ключ — SHA-256 содержимого: одинаковые сертификаты из разных папок
+        // не дублируются.
+        let key = {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(&data)
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect::<String>()
+        };
+        if self.certificates.iter().any(|c| c.thumbprint == key) {
+            return Ok(false);
+        }
+
+        let cert_file = std::env::temp_dir().join(format!(
+            "cryptoline_cert_{}_{}.der",
+            self.certificates.len() + 1,
+            &key[..8]
+        ));
+        std::fs::write(&cert_file, &data)
+            .map_err(|e| format!("Ошибка сохранения сертификата: {}", e))?;
+
         let fallback = filename
             .trim_end_matches(".der")
             .trim_end_matches(".cer")
@@ -3756,13 +3758,89 @@ impl CryptoLineApp {
 
         self.certificates.push(CertEntry {
             subject,
-            issuer: "Импортированный файл".to_string(),
-            thumbprint: filename.clone(),
+            issuer: source.to_string(),
+            thumbprint: key,
             valid_until: String::new(),
             file_path: Some(cert_file),
         });
+        Ok(true)
+    }
 
-        self.message = format!("Сертификат импортирован: {}", filename);
+    fn import_certificate_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Сертификаты", &["der", "cer", "pem", "crt"])
+            .set_title("Импортировать сертификат")
+            .pick_file()
+        else {
+            self.message = "Импорт отменён".to_string();
+            return;
+        };
+
+        let filename = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        match self.add_cert_from_file(&path, "Импортированный файл") {
+            Ok(true) => {
+                self.message = format!("Сертификат импортирован: {}", filename);
+                self.active_nav = Nav::Certs;
+            }
+            Ok(false) => {
+                self.message = format!("Этот сертификат уже в списке: {}", filename);
+                self.active_nav = Nav::Certs;
+            }
+            Err(e) => self.message = e,
+        }
+    }
+
+    /// Ищет сертификаты на подключённых USB-флешках и токенах и добавляет их в список.
+    fn import_from_external(&mut self) {
+        let drives = removable_drives();
+        if drives.is_empty() {
+            self.message =
+                "Внешние носители не найдены: подключите USB-флешку или токен".to_string();
+            return;
+        }
+
+        let mut files: Vec<PathBuf> = Vec::new();
+        for drive in &drives {
+            scan_cert_files(Path::new(drive), 0, &mut files, 60);
+        }
+
+        if files.is_empty() {
+            self.message = format!(
+                "На внешнем носителе ({}) сертификаты не найдены",
+                drives.join(", ")
+            );
+            return;
+        }
+
+        let mut added = 0usize;
+        let mut skipped = 0usize;
+        let mut errors = 0usize;
+        for path in &files {
+            match self.add_cert_from_file(path, "Внешний носитель (USB)") {
+                Ok(true) => added += 1,
+                Ok(false) => skipped += 1,
+                Err(_) => errors += 1,
+            }
+        }
+
+        self.message = if added > 0 {
+            let mut text = format!(
+                "С внешнего носителя импортировано сертификатов: {}",
+                added
+            );
+            if skipped > 0 {
+                text.push_str(&format!(" · повторов пропущено: {}", skipped));
+            }
+            text
+        } else if skipped > 0 {
+            format!("Сертификаты с носителя уже в списке (повторов: {})", skipped)
+        } else {
+            format!("Не удалось прочитать сертификаты с носителя: {}", errors)
+        };
         self.active_nav = Nav::Certs;
     }
 
@@ -5627,6 +5705,76 @@ fn open_in_explorer(path: &Path) {
     #[cfg(not(windows))]
     {
         let _ = hidden_command("xdg-open").arg(path).spawn();
+    }
+}
+
+/// Буквы подключённых съёмных дисков (USB-флешки и токены), например `E:\`.
+#[cfg(windows)]
+fn removable_drives() -> Vec<String> {
+    const DRIVE_REMOVABLE: u32 = 2;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLogicalDrives() -> u32;
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+
+    let mask = unsafe { GetLogicalDrives() };
+    let mut out = Vec::new();
+    for i in 0..26u32 {
+        if mask & (1 << i) == 1 << i {
+            let letter = (b'A' + i as u8) as char;
+            let root: Vec<u16> = format!("{}:\\", letter)
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            if unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_REMOVABLE {
+                out.push(format!("{}:\\", letter));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn removable_drives() -> Vec<String> {
+    Vec::new()
+}
+
+/// Ищет на носителе файлы сертификатов (.cer/.crt/.der/.pem) до глубины 3.
+fn scan_cert_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, limit: usize) {
+    if out.len() >= limit || depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.')
+            || name.eq_ignore_ascii_case("System Volume Information")
+            || name.eq_ignore_ascii_case("$RECYCLE.BIN")
+        {
+            continue;
+        }
+        if path.is_dir() {
+            scan_cert_files(&path, depth + 1, out, limit);
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            if ["cer", "crt", "der", "pem"]
+                .iter()
+                .any(|x| x.eq_ignore_ascii_case(ext))
+            {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.len() > 0 && meta.len() <= 1024 * 1024 {
+                        out.push(path);
+                    }
+                }
+            }
+        }
+        if out.len() >= limit {
+            return;
+        }
     }
 }
 

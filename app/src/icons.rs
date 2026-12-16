@@ -30,6 +30,7 @@ pub enum Icon {
     Maximize,
     Restore,
     Menu,
+    Usb,
 }
 
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, width: f32) {
@@ -244,6 +245,29 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, wi
             for t in [0.30, 0.50, 0.70] {
                 painter.line_segment([p(0.16, t), p(0.84, t)], stroke);
             }
+        }
+        Icon::Usb => {
+            // Штекер USB: стебель, стрелка сверху, две ветви с кругом и квадратом.
+            painter.line_segment([p(0.50, 0.86), p(0.50, 0.30)], stroke);
+            painter.add(Shape::line(
+                vec![p(0.41, 0.28), p(0.50, 0.10), p(0.59, 0.28), p(0.41, 0.28)],
+                stroke,
+            ));
+            painter.circle_filled(p(0.50, 0.86), s * 0.07, color);
+            painter.add(Shape::line(
+                vec![p(0.50, 0.66), p(0.29, 0.54), p(0.29, 0.42)],
+                stroke,
+            ));
+            painter.circle_stroke(p(0.29, 0.40), s * 0.07, stroke);
+            painter.add(Shape::line(
+                vec![p(0.50, 0.58), p(0.71, 0.46), p(0.71, 0.34)],
+                stroke,
+            ));
+            painter.rect_stroke(
+                Rect::from_center_size(p(0.71, 0.32), Vec2::splat(s * 0.14)),
+                Rounding::same(s * 0.02),
+                stroke,
+            );
         }
     }
 }
