@@ -175,9 +175,9 @@ impl FileKind {
 
     fn color(self) -> Color32 {
         match self {
-            FileKind::Pdf => PDF_RED,
-            FileKind::Xml => TEAL,
-            FileKind::Docx => ACCENT,
+            FileKind::Pdf => pdf_red(),
+            FileKind::Xml => teal(),
+            FileKind::Docx => accent(),
             FileKind::Txt => Color32::from_rgb(0x7F, 0x8A, 0xA8),
             FileKind::Other => Color32::from_rgb(0x6E, 0x73, 0x8C),
         }
@@ -202,9 +202,9 @@ impl FileStatus {
 
     fn dot(self) -> Color32 {
         match self {
-            FileStatus::Pending => AMBER,
-            FileStatus::Signed => GREEN,
-            FileStatus::Encrypted => ACCENT,
+            FileStatus::Pending => amber(),
+            FileStatus::Signed => green(),
+            FileStatus::Encrypted => accent(),
         }
     }
 }
@@ -320,6 +320,7 @@ pub struct CryptoLineApp {
     verify_sigs: Vec<PathBuf>,
     verify_items: Vec<VerifyItem>,
     hide_self_signed: bool,
+    light_theme: bool,
 
     confirm_delete: bool,
     titlebar_applied: bool,
@@ -416,6 +417,7 @@ impl Default for CryptoLineApp {
             verify_sigs: Vec::new(),
             verify_items: Vec::new(),
             hide_self_signed: true,
+            light_theme: crate::theme::is_light(),
             confirm_delete: false,
             titlebar_applied: false,
             logo: None,
@@ -530,7 +532,7 @@ impl eframe::App for CryptoLineApp {
             .exact_height(34.0)
             .frame(
                 egui::Frame::none()
-                    .fill(BG_TITLEBAR)
+                    .fill(bg_titlebar())
                     .inner_margin(Margin {
                         left: 10.0,
                         right: 0.0,
@@ -547,7 +549,7 @@ impl eframe::App for CryptoLineApp {
                 .resizable(false)
                 .frame(
                     egui::Frame::none()
-                        .fill(BG_WINDOW)
+                        .fill(bg_window())
                         .inner_margin(Margin {
                             left: 0.0,
                             right: 14.0,
@@ -562,7 +564,7 @@ impl eframe::App for CryptoLineApp {
             .exact_height(60.0)
             .frame(
                 egui::Frame::none()
-                    .fill(BG_WINDOW)
+                    .fill(bg_window())
                     .inner_margin(Margin {
                         left: 18.0,
                         right: 20.0,
@@ -578,7 +580,7 @@ impl eframe::App for CryptoLineApp {
                 .resizable(false)
                 .frame(
                     egui::Frame::none()
-                        .fill(BG_WORKSPACE)
+                        .fill(bg_workspace())
                         .inner_margin(Margin {
                             left: 20.0,
                             right: 20.0,
@@ -592,7 +594,7 @@ impl eframe::App for CryptoLineApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
-                    .fill(BG_WORKSPACE)
+                    .fill(bg_workspace())
                     .inner_margin(Margin {
                         left: 24.0,
                         right: 20.0,
@@ -632,7 +634,8 @@ impl CryptoLineApp {
         let screen = ctx.screen_rect();
         let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("splash"));
         let p = ctx.layer_painter(layer);
-        p.rect_filled(screen, 0.0, fade_col(BG_WINDOW, fade));
+        // Заставка всегда тёмная: белый росчерк должен читаться.
+        p.rect_filled(screen, 0.0, fade_col(theme::DARK.bg_window, fade));
 
         // лёгкий импульс на этапе подтверждения
         let pulse = if (1.4..1.75).contains(&t) {
@@ -671,7 +674,7 @@ impl CryptoLineApp {
             if out.len() > 1 {
                 p.add(egui::Shape::line(
                     out,
-                    Stroke::new(page_w * 0.075, fade_col(ACCENT, fade)),
+                    Stroke::new(page_w * 0.075, fade_col(theme::DARK.accent, fade)),
                 ));
             }
         }
@@ -739,7 +742,7 @@ impl CryptoLineApp {
                         page.top() + page.height() * y + lh,
                     ),
                 );
-                p.rect_filled(r, lh / 2.0, fade_col(TEXT_MUTED, a));
+                p.rect_filled(r, lh / 2.0, fade_col(theme::DARK.text_muted, a));
             }
         }
 
@@ -832,7 +835,7 @@ impl CryptoLineApp {
             ui.label(
                 RichText::new("Просто Подпись")
                     .font(theme::medium(15.5))
-                    .color(TEXT),
+                    .color(text()),
             );
         });
 
@@ -890,7 +893,7 @@ impl CryptoLineApp {
                         env!("CARGO_PKG_VERSION")
                     ))
                     .font(theme::regular(10.5))
-                    .color(TEXT_DIM),
+                    .color(text_dim()),
                 );
             });
             ui.add_space(10.0);
@@ -899,11 +902,11 @@ impl CryptoLineApp {
                 ui.label(
                     RichText::new("КриптоПро CSP")
                         .font(theme::regular(11.5))
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                 );
                 ui.add_space(4.0);
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 3.5, GREEN);
+                ui.painter().circle_filled(r.center(), 3.5, green());
             });
         });
     }
@@ -923,7 +926,7 @@ impl CryptoLineApp {
 
         let p = ui.painter();
         if hover_t > 0.01 {
-            p.rect_filled(rect, Rounding::same(9.0), fade_col(BG_ACTIVE_ROW, hover_t));
+            p.rect_filled(rect, Rounding::same(9.0), fade_col(bg_active_row(), hover_t));
         }
 
         let icon_rect = Rect::from_center_size(
@@ -934,7 +937,7 @@ impl CryptoLineApp {
             p,
             icon_rect,
             nav.icon(),
-            lerp_color(TEXT_MUTED, ACCENT, t),
+            lerp_color(text_muted(), accent(), t),
             1.6,
         );
         p.text(
@@ -946,7 +949,7 @@ impl CryptoLineApp {
             } else {
                 theme::regular(14.0)
             },
-            lerp_color(TEXT_MUTED, TEXT, t),
+            lerp_color(text_muted(), text(), t),
         );
 
         if resp.hovered() {
@@ -969,7 +972,7 @@ impl CryptoLineApp {
         ui.painter().hline(
             0.0..=ui.ctx().screen_rect().width(),
             strip.bottom() - 0.5,
-            Stroke::new(1.0, DIVIDER_SOFT),
+            Stroke::new(1.0, divider_soft()),
         );
 
         let controls_w = CAPTION_BUTTON_W * 3.0;
@@ -1043,7 +1046,7 @@ impl CryptoLineApp {
                 ui.label(
                     RichText::new(self.active_nav.title())
                         .font(theme::medium(16.0))
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.token_profile(ui);
@@ -1085,7 +1088,7 @@ impl CryptoLineApp {
 
     fn search_box(&mut self, ui: &mut Ui) {
         egui::Frame::none()
-            .fill(BG_SUNKEN)
+            .fill(bg_sunken())
             .rounding(Rounding::same(12.0))
             .inner_margin(Margin {
                 left: 14.0,
@@ -1097,7 +1100,7 @@ impl CryptoLineApp {
                 ui.set_width(ui.available_width() - 26.0);
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                    icons::paint(ui.painter(), r, Icon::Search, TEXT_MUTED, 1.5);
+                    icons::paint(ui.painter(), r, Icon::Search, text_muted(), 1.5);
                     ui.add_space(7.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.search)
@@ -1106,9 +1109,9 @@ impl CryptoLineApp {
                             .hint_text(
                                 RichText::new("Поиск")
                                     .font(theme::regular(13.5))
-                                    .color(TEXT_DIM),
+                                    .color(text_dim()),
                             )
-                            .text_color(TEXT)
+                            .text_color(text())
                             .desired_width(f32::INFINITY)
                             .margin(Margin::ZERO),
                     );
@@ -1123,17 +1126,17 @@ impl CryptoLineApp {
             |ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                 let p = ui.painter();
-                p.rect_filled(r, Rounding::same(10.0), ACCENT_SOFT);
-                icons::paint(p, r.shrink(9.0), Icon::Cert, ACCENT, 1.7);
+                p.rect_filled(r, Rounding::same(10.0), accent_soft());
+                icons::paint(p, r.shrink(9.0), Icon::Cert, accent(), 1.7);
                 p.circle_filled(
                     Pos2::new(r.right() - 4.0, r.bottom() - 4.0),
                     5.0,
-                    BG_WINDOW,
+                    bg_window(),
                 );
                 p.circle_filled(
                     Pos2::new(r.right() - 4.0, r.bottom() - 4.0),
                     3.2,
-                    GREEN,
+                    green(),
                 );
                 ui.add_space(4.0);
                 ui.vertical(|ui| {
@@ -1141,12 +1144,12 @@ impl CryptoLineApp {
                     ui.label(
                         RichText::new("КриптоПро CSP")
                             .font(theme::medium(13.0))
-                            .color(TEXT),
+                            .color(text()),
                     );
                     ui.label(
                         RichText::new("Токен / сертификат")
                             .font(theme::regular(11.0))
-                            .color(TEXT_MUTED),
+                            .color(text_muted()),
                     );
                 });
             },
@@ -1178,15 +1181,15 @@ impl CryptoLineApp {
         p.add(egui::Shape::Mesh(
             theme::floating_shadow().tessellate(card, Rounding::same(18.0)),
         ));
-        p.rect_filled(card, Rounding::same(18.0), BG_PANEL);
+        p.rect_filled(card, Rounding::same(18.0), bg_panel());
 
         // Мини-лист с прорисовывающимся росчерком.
         let page = Rect::from_min_size(
             card.min + Vec2::new(26.0, 36.0),
             Vec2::new(48.0, 70.0),
         );
-        p.rect_filled(page, Rounding::same(9.0), BG_WINDOW);
-        p.rect_stroke(page, Rounding::same(9.0), Stroke::new(2.4, ACCENT));
+        p.rect_filled(page, Rounding::same(9.0), theme::DARK.bg_window);
+        p.rect_stroke(page, Rounding::same(9.0), Stroke::new(2.4, accent()));
 
         let now = ctx.input(|i| i.time) as f32;
         let phase = if started > 0.0 {
@@ -1227,14 +1230,14 @@ impl CryptoLineApp {
             Align2::LEFT_CENTER,
             "Подписание документа",
             theme::medium(16.0),
-            TEXT,
+            text(),
         );
         p.text(
             Pos2::new(text_x, card.top() + 66.0),
             Align2::LEFT_CENTER,
             format!("{} из {}", done.min(total), total),
             theme::regular(12.5),
-            TEXT_MUTED,
+            text_muted(),
         );
 
         // Полоса прогресса.
@@ -1242,13 +1245,13 @@ impl CryptoLineApp {
             Pos2::new(text_x, card.bottom() - 48.0),
             Vec2::new(card.right() - text_x - 26.0, 8.0),
         );
-        p.rect_filled(bar, Rounding::same(4.0), Color32::from_rgb(0x1E, 0x21, 0x2C));
+        p.rect_filled(bar, Rounding::same(4.0), bg_sunken());
         let progress = (done as f32 / total as f32).clamp(0.0, 1.0);
         if progress > 0.0 {
             p.rect_filled(
                 Rect::from_min_size(bar.min, Vec2::new(bar.width() * progress, bar.height())),
                 Rounding::same(4.0),
-                ACCENT,
+                accent(),
             );
         }
 
@@ -1261,7 +1264,7 @@ impl CryptoLineApp {
             ui.label(
                 RichText::new("Документы")
                     .font(theme::medium(25.0))
-                    .color(TEXT),
+                    .color(text()),
             );
             ui.add_space(4.0);
             count_badge(ui, self.files.len());
@@ -1283,7 +1286,7 @@ impl CryptoLineApp {
                         self.selected_files.len()
                     ))
                     .font(theme::regular(11.5))
-                    .color(TEXT_DIM),
+                    .color(text_dim()),
                 );
             }
         });
@@ -1306,7 +1309,7 @@ impl CryptoLineApp {
                             ui.label(
                                 RichText::new("Ничего не найдено")
                                     .font(theme::regular(14.0))
-                                    .color(TEXT_MUTED),
+                                    .color(text_muted()),
                             );
                         });
                     }
@@ -1320,12 +1323,12 @@ impl CryptoLineApp {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 3.0, ACCENT);
+            ui.painter().circle_filled(r.center(), 3.0, accent());
             ui.add_space(2.0);
             ui.label(
                 RichText::new(&self.message)
                     .font(theme::regular(12.0))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
             if let Some(dir) = self.last_signed_dir.clone() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1364,25 +1367,25 @@ impl CryptoLineApp {
         ui.vertical_centered(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(76.0), Sense::hover());
             let p = ui.painter();
-            p.circle_filled(r.center(), 38.0, BG_CARD);
+            p.circle_filled(r.center(), 38.0, bg_card());
             icons::paint(
                 p,
                 Rect::from_center_size(r.center(), Vec2::splat(30.0)),
                 Icon::File,
-                TEXT_MUTED,
+                text_muted(),
                 1.6,
             );
             ui.add_space(14.0);
             ui.label(
                 RichText::new("Пока нет документов")
                     .font(theme::medium(16.0))
-                    .color(TEXT_SOFT),
+                    .color(text_soft()),
             );
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Перетащите файлы сюда или нажмите «+»")
                     .font(theme::regular(13.0))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
         });
     }
@@ -1418,7 +1421,7 @@ impl CryptoLineApp {
         let p = ui.painter();
         let fill_t = lift.max(hover_t);
         if fill_t > 0.01 {
-            let base = if lift > 0.01 { BG_CARD } else { BG_ROW_HOVER };
+            let base = if lift > 0.01 { bg_card() } else { bg_row_hover() };
             p.rect_filled(card, Rounding::same(14.0), fade_col(base, fill_t));
         }
         if lift > 0.02 {
@@ -1451,14 +1454,14 @@ impl CryptoLineApp {
             ui,
             &f.name,
             theme::regular(15.0),
-            if active { TEXT } else { TEXT_SOFT },
+            if active { text() } else { text_soft() },
             max_w,
         );
-        p.galley(Pos2::new(text_x, card.top() + 15.0), name_galley, TEXT);
+        p.galley(Pos2::new(text_x, card.top() + 15.0), name_galley, text());
 
         let meta = format!("{}  ·  {}", format_size(f.size), f.modified);
-        let meta_galley = truncated(ui, &meta, theme::regular(12.0), TEXT_MUTED, max_w);
-        p.galley(Pos2::new(text_x, card.top() + 37.0), meta_galley, TEXT_MUTED);
+        let meta_galley = truncated(ui, &meta, theme::regular(12.0), text_muted(), max_w);
+        p.galley(Pos2::new(text_x, card.top() + 37.0), meta_galley, text_muted());
 
         let status = f.status;
         // Плавный перелив цвета статуса: очередь → подписан → зашифрован.
@@ -1478,9 +1481,9 @@ impl CryptoLineApp {
             0.25,
         );
         let status_color = blend_status(
-            STATUS_QUEUED,
-            STATUS_SIGNED,
-            ACCENT,
+            status_queued(),
+            status_signed(),
+            accent(),
             pending_t,
             signed_t,
             encrypted_t,
@@ -1490,7 +1493,7 @@ impl CryptoLineApp {
             fonts.layout_no_wrap(
                 status.label().to_string(),
                 theme::regular(11.5),
-                TEXT_SOFT,
+                text_soft(),
             )
         });
         let chip_w = chip_galley.size().x + 30.0;
@@ -1501,7 +1504,7 @@ impl CryptoLineApp {
         p.rect_filled(
             chip,
             Rounding::same(6.0),
-            lerp_color(BG_CHIP, status_color, 0.18),
+            lerp_color(bg_chip(), status_color, 0.18),
         );
         p.circle_filled(
             Pos2::new(chip.left() + 11.0, chip.center().y),
@@ -1511,7 +1514,7 @@ impl CryptoLineApp {
         p.galley(
             Pos2::new(chip.left() + 19.0, chip.center().y - 8.0),
             chip_galley,
-            lerp_color(TEXT_SOFT, status_color, 0.30),
+            lerp_color(text_soft(), status_color, 0.30),
         );
 
         // ФИО подписантов — справа от статуса.
@@ -1526,11 +1529,11 @@ impl CryptoLineApp {
             let signers_w = (card.right() - 16.0 - signers_x).max(40.0);
             if signers_w > 40.0 {
                 let galley =
-                    truncated(ui, &signers, theme::regular(11.5), TEXT_MUTED, signers_w);
+                    truncated(ui, &signers, theme::regular(11.5), text_muted(), signers_w);
                 p.galley(
                     Pos2::new(signers_x, chip.center().y - 8.0),
                     galley,
-                    TEXT_MUTED,
+                    text_muted(),
                 );
             }
         }
@@ -1590,7 +1593,7 @@ impl CryptoLineApp {
                     ui.painter().rect_filled(
                         ui.max_rect(),
                         0.0,
-                        fade_col(BG_WORKSPACE, 1.0 - progress),
+                        fade_col(bg_workspace(), 1.0 - progress),
                     );
                 }
             },
@@ -1603,7 +1606,7 @@ impl CryptoLineApp {
             ui.label(
                 RichText::new("Инспектор")
                     .font(theme::regular(12.0))
-                    .color(TEXT_DIM),
+                    .color(text_dim()),
             );
         });
         ui.add_space(4.0);
@@ -1617,7 +1620,7 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new("Выберите документ")
                                 .font(theme::regular(13.5))
-                                .color(TEXT_MUTED),
+                                .color(text_muted()),
                         );
                     });
                     return;
@@ -1635,7 +1638,7 @@ impl CryptoLineApp {
                 ui.label(
                     RichText::new("Связанные файлы")
                         .font(theme::medium(15.0))
-                        .color(TEXT),
+                        .color(text()),
                 );
                 ui.add_space(10.0);
                 related_files(ui, &file);
@@ -1652,7 +1655,7 @@ impl CryptoLineApp {
 
     fn document_card(&self, ui: &mut Ui, file: &FileEntry) {
         egui::Frame::none()
-            .fill(BG_CARD)
+            .fill(bg_card())
             .rounding(Rounding::same(16.0))
             .shadow(theme::soft_shadow())
             .inner_margin(Margin::same(18.0))
@@ -1672,7 +1675,7 @@ impl CryptoLineApp {
                                 egui::Label::new(
                                     RichText::new(&file.name)
                                         .font(theme::medium(15.0))
-                                        .color(TEXT),
+                                        .color(text()),
                                 )
                                 .truncate(true),
                             );
@@ -1683,7 +1686,7 @@ impl CryptoLineApp {
                                     format_size(file.size)
                                 ))
                                 .font(theme::regular(11.5))
-                                .color(TEXT_MUTED),
+                                .color(text_muted()),
                             );
                         },
                     );
@@ -1693,21 +1696,21 @@ impl CryptoLineApp {
                 ui.painter().hline(
                     ui.available_rect_before_wrap().x_range(),
                     ui.cursor().top(),
-                    Stroke::new(1.0_f32, DIVIDER_SOFT),
+                    Stroke::new(1.0_f32, divider_soft()),
                 );
                 ui.add_space(12.0);
 
                 let (validation, color) = match file.status {
-                    FileStatus::Signed => ("Выполнено", GREEN),
-                    FileStatus::Encrypted => ("Зашифрован", ACCENT),
-                    FileStatus::Pending => ("Не выполнялась", TEXT_MUTED),
+                    FileStatus::Signed => ("Выполнено", green()),
+                    FileStatus::Encrypted => ("Зашифрован", accent()),
+                    FileStatus::Pending => ("Не выполнялась", text_muted()),
                 };
                 meta_row(ui, "Валидация", validation, color, false);
                 ui.add_space(2.0);
-                meta_row(ui, "Алгоритм", "ГОСТ 34.10-2012", TEXT_SOFT, false);
+                meta_row(ui, "Алгоритм", "ГОСТ 34.10-2012", text_soft(), false);
                 ui.add_space(2.0);
                 let hash = file.hash.clone().unwrap_or_else(|| "—".to_string());
-                meta_row(ui, "Hash сумма", &hash, TEXT_MUTED, true);
+                meta_row(ui, "Hash сумма", &hash, text_muted(), true);
             });
     }
 
@@ -1715,12 +1718,12 @@ impl CryptoLineApp {
         ui.label(
             RichText::new("Подписанты / Сертификаты")
                 .font(theme::medium(15.0))
-                .color(TEXT),
+                .color(text()),
         );
         ui.add_space(10.0);
 
         egui::Frame::none()
-            .fill(BG_CARD)
+            .fill(bg_card())
             .rounding(Rounding::same(16.0))
             .inner_margin(Margin {
                 left: 16.0,
@@ -1761,14 +1764,14 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new("Нет подписантов")
                                 .font(theme::regular(12.5))
-                                .color(TEXT_MUTED),
+                                .color(text_muted()),
                         );
                         if ui
                             .add(
                                 egui::Button::new(
                                     RichText::new("Выбрать сертификат")
                                         .font(theme::regular(12.0))
-                                        .color(ACCENT),
+                                        .color(accent()),
                                 )
                                 .fill(Color32::TRANSPARENT)
                                 .stroke(Stroke::NONE),
@@ -1813,7 +1816,7 @@ impl CryptoLineApp {
             .constrain_to(ctx.screen_rect())
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(BG_PANEL)
+                    .fill(bg_panel())
                     .rounding(Rounding::same(16.0))
                     .shadow(theme::floating_shadow())
                     .inner_margin(Margin::same(20.0))
@@ -1831,12 +1834,12 @@ impl CryptoLineApp {
     fn sign_panel_collapsed(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-            icons::paint(ui.painter(), r, Icon::Pen, ACCENT, 1.7);
+            icons::paint(ui.painter(), r, Icon::Pen, accent(), 1.7);
             ui.add_space(6.0);
             ui.label(
                 RichText::new("Подписание документа")
                     .font(theme::medium(15.0))
-                    .color(TEXT),
+                    .color(text()),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, Icon::Close, 28.0).clicked() {
@@ -1854,7 +1857,7 @@ impl CryptoLineApp {
             ui.label(
                 RichText::new("Подписание документа")
                     .font(theme::medium(19.0))
-                    .color(TEXT),
+                    .color(text()),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, Icon::Close, 30.0).clicked() {
@@ -1870,7 +1873,7 @@ impl CryptoLineApp {
         ui.label(
             RichText::new("Сертификат")
                 .font(theme::regular(12.5))
-                .color(TEXT_MUTED),
+                .color(text_muted()),
         );
         ui.add_space(4.0);
         self.cert_pills(ui);
@@ -1891,7 +1894,7 @@ impl CryptoLineApp {
         ui.label(
             RichText::new(self.signing_mode_text())
                 .font(theme::regular(11.5))
-                .color(TEXT_DIM),
+                .color(text_dim()),
         );
 
         ui.add_space(12.0);
@@ -1900,7 +1903,7 @@ impl CryptoLineApp {
                 ui.label(
                     RichText::new("Формат")
                         .font(theme::regular(12.0))
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                 );
                 ui.add_space(2.0);
                 format_combo(ui, &mut self.format, 110.0);
@@ -1910,7 +1913,7 @@ impl CryptoLineApp {
                 ui.label(
                     RichText::new("Кодировка")
                         .font(theme::regular(12.0))
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                 );
                 ui.add_space(2.0);
                 encoding_combo(ui, &mut self.encoding, 116.0);
@@ -1977,7 +1980,7 @@ impl CryptoLineApp {
                 };
                 let name = cert.subject.clone();
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(0x3B, 0x3F, 0x52))
+                    .fill(bg_chip())
                     .rounding(Rounding::same(9.0))
                     .inner_margin(Margin {
                         left: 12.0,
@@ -1990,7 +1993,7 @@ impl CryptoLineApp {
                             ui.label(
                                 RichText::new(&name)
                                     .font(theme::regular(12.5))
-                                    .color(TEXT),
+                                    .color(text()),
                             );
                             if small_close(ui).clicked() {
                                 remove = Some(*idx);
@@ -2004,7 +2007,7 @@ impl CryptoLineApp {
                 ui.label(
                     RichText::new("Сертификат не выбран")
                         .font(theme::regular(12.5))
-                        .color(TEXT_DIM),
+                        .color(text_dim()),
                 );
                 ui.add_space(4.0);
             }
@@ -2015,7 +2018,7 @@ impl CryptoLineApp {
                         egui::Button::new(
                             RichText::new("Загрузить сертификаты")
                                 .font(theme::regular(12.0))
-                                .color(ACCENT),
+                                .color(accent()),
                         )
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE),
@@ -2027,13 +2030,13 @@ impl CryptoLineApp {
             } else {
                 ui.scope(|ui| {
                     let v = ui.visuals_mut();
-                    v.widgets.inactive.bg_fill = Color32::from_rgb(0x3B, 0x3F, 0x52);
-                    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(0x3B, 0x3F, 0x52);
-                    v.widgets.hovered.bg_fill = BG_CARD_HOVER;
-                    v.widgets.hovered.weak_bg_fill = BG_CARD_HOVER;
+                    v.widgets.inactive.bg_fill = bg_chip();
+                    v.widgets.inactive.weak_bg_fill = bg_chip();
+                    v.widgets.hovered.bg_fill = bg_card_hover();
+                    v.widgets.hovered.weak_bg_fill = bg_card_hover();
 
                     ui.menu_button(
-                        RichText::new("+").font(theme::medium(15.0)).color(TEXT_SOFT),
+                        RichText::new("+").font(theme::medium(15.0)).color(text_soft()),
                         |ui| {
                             ui.set_min_width(240.0);
                             for i in 0..self.certificates.len() {
@@ -2108,7 +2111,7 @@ impl CryptoLineApp {
                         self.certificates.len()
                     ))
                     .font(theme::regular(12.0))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
                 );
             });
         });
@@ -2116,12 +2119,12 @@ impl CryptoLineApp {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 3.0, ACCENT);
+            ui.painter().circle_filled(r.center(), 3.0, accent());
             ui.add_space(2.0);
             ui.label(
                 RichText::new(&self.message)
                     .font(theme::regular(12.0))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
         });
 
@@ -2151,7 +2154,7 @@ impl CryptoLineApp {
         let selected = self.selected_certs.contains(&i);
 
         let resp = egui::Frame::none()
-            .fill(if selected { BG_CARD_HOVER } else { BG_CARD })
+            .fill(if selected { bg_card_hover() } else { bg_card() })
             .rounding(Rounding::same(14.0))
             .inner_margin(Margin::same(16.0))
             .show(ui, |ui| {
@@ -2177,7 +2180,7 @@ impl CryptoLineApp {
                                 egui::Label::new(
                                     RichText::new(&cert.subject)
                                         .font(theme::medium(14.5))
-                                        .color(TEXT),
+                                        .color(text()),
                                 )
                                 .truncate(true),
                             );
@@ -2190,14 +2193,14 @@ impl CryptoLineApp {
                                 egui::Label::new(
                                     RichText::new(format!("Выдан: {}", cert.issuer))
                                         .font(theme::regular(12.0))
-                                        .color(TEXT_MUTED),
+                                        .color(text_muted()),
                                 )
                                 .truncate(true),
                             );
                             ui.label(
                                 RichText::new(source)
                                     .font(theme::regular(11.0))
-                                    .color(TEXT_DIM),
+                                    .color(text_dim()),
                             );
                         },
                     );
@@ -2208,7 +2211,7 @@ impl CryptoLineApp {
                             ui.label(
                                 RichText::new(format!("до {}", cert.valid_until))
                                     .font(theme::regular(11.5))
-                                    .color(TEXT_MUTED),
+                                    .color(text_muted()),
                             );
                         }
                     });
@@ -2293,7 +2296,7 @@ impl CryptoLineApp {
                     self.verify_sigs.len()
                 ))
                 .font(theme::regular(12.0))
-                .color(TEXT_MUTED),
+                .color(text_muted()),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if accent_button(ui, "Проверить все", Icon::BadgeCheck).clicked() {
@@ -2314,7 +2317,7 @@ impl CryptoLineApp {
                                 "Перетащите документы и файлы .sig в окно — они разложатся по разделам",
                             )
                             .font(theme::regular(13.0))
-                            .color(TEXT_MUTED),
+                            .color(text_muted()),
                         );
                     });
                 }
@@ -2338,18 +2341,18 @@ impl CryptoLineApp {
 
         let mut remove: Option<usize> = None;
         egui::Frame::none()
-            .fill(BG_CARD)
+            .fill(bg_card())
             .rounding(Rounding::same(14.0))
             .inner_margin(Margin::same(14.0))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(title).font(theme::medium(14.0)).color(TEXT));
+                    ui.label(RichText::new(title).font(theme::medium(14.0)).color(text()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             RichText::new(list.len().to_string())
                                 .font(theme::regular(12.0))
-                                .color(TEXT_MUTED),
+                                .color(text_muted()),
                         );
                     });
                 });
@@ -2363,7 +2366,7 @@ impl CryptoLineApp {
                             ui.label(
                                 RichText::new(hint)
                                     .font(theme::regular(11.5))
-                                    .color(TEXT_DIM),
+                                    .color(text_dim()),
                             );
                         }
                         for (i, path) in list.iter().enumerate() {
@@ -2372,7 +2375,7 @@ impl CryptoLineApp {
                                     egui::Label::new(
                                         RichText::new(file_display(path))
                                             .font(theme::regular(12.0))
-                                            .color(TEXT_SOFT),
+                                            .color(text_soft()),
                                     )
                                     .truncate(true),
                                 );
@@ -2384,7 +2387,7 @@ impl CryptoLineApp {
                                         ui.label(
                                             RichText::new(format_size(meta.len()))
                                                 .font(theme::regular(11.0))
-                                                .color(TEXT_DIM),
+                                                .color(text_dim()),
                                         );
                                     }
                                 });
@@ -2411,13 +2414,13 @@ impl CryptoLineApp {
         };
 
         let (icon, color) = match &item.result {
-            Some((true, _)) => (Icon::BadgeCheck, GREEN),
-            Some((false, _)) => (Icon::Close, RED),
-            None => (Icon::File, TEXT_DIM),
+            Some((true, _)) => (Icon::BadgeCheck, green()),
+            Some((false, _)) => (Icon::Close, red()),
+            None => (Icon::File, text_dim()),
         };
 
         egui::Frame::none()
-            .fill(BG_CARD)
+            .fill(bg_card())
             .rounding(Rounding::same(12.0))
             .inner_margin(Margin::same(12.0))
             .show(ui, |ui| {
@@ -2436,7 +2439,7 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new(doc_name)
                                 .font(theme::medium(13.0))
-                                .color(TEXT),
+                                .color(text()),
                         );
 
                         let sig_line = match (&item.sig, item.doc.is_some()) {
@@ -2453,7 +2456,7 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new(sig_line)
                                 .font(theme::regular(11.5))
-                                .color(TEXT_MUTED),
+                                .color(text_muted()),
                         );
 
                         if let Some((ok, detail)) = &item.result {
@@ -2466,7 +2469,7 @@ impl CryptoLineApp {
                                 egui::Label::new(
                                     RichText::new(summary)
                                         .font(theme::regular(11.5))
-                                        .color(if *ok { GREEN } else { RED }),
+                                        .color(if *ok { green() } else { red() }),
                                 )
                                 .truncate(true),
                             )
@@ -2621,12 +2624,12 @@ impl CryptoLineApp {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 3.0, ACCENT);
+            ui.painter().circle_filled(r.center(), 3.0, accent());
             ui.add_space(2.0);
             ui.label(
                 RichText::new(&self.message)
                     .font(theme::regular(12.0))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
         });
 
@@ -2648,7 +2651,7 @@ impl CryptoLineApp {
                         continue;
                     };
                     egui::Frame::none()
-                        .fill(BG_CARD)
+                        .fill(bg_card())
                         .rounding(Rounding::same(12.0))
                         .inner_margin(Margin::same(14.0))
                         .show(ui, |ui| {
@@ -2656,7 +2659,7 @@ impl CryptoLineApp {
                                 ui.label(
                                     RichText::new(&file.name)
                                         .font(theme::regular(13.5))
-                                        .color(TEXT_SOFT),
+                                        .color(text_soft()),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
@@ -2666,9 +2669,9 @@ impl CryptoLineApp {
                                         ))
                                         .font(theme::regular(11.5))
                                         .color(if file.signatures.is_empty() {
-                                            TEXT_DIM
+                                            text_dim()
                                         } else {
-                                            GREEN
+                                            green()
                                         }),
                                     );
                                 });
@@ -2691,7 +2694,7 @@ impl CryptoLineApp {
         let cli_ok = cli.exists();
 
         egui::Frame::none()
-            .fill(BG_CARD)
+            .fill(bg_card())
             .rounding(Rounding::same(16.0))
             .inner_margin(Margin::same(20.0))
             .show(ui, |ui| {
@@ -2721,30 +2724,34 @@ impl CryptoLineApp {
 
                 ui.add_space(18.0);
                 ui.label(
-                    RichText::new("Палитра")
+                    RichText::new("Тема")
                         .font(theme::regular(12.5))
-                        .color(TEXT_MUTED),
+                        .color(text_muted()),
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    for c in [
-                        BG_WINDOW,
-                        BG_WORKSPACE,
-                        BG_CARD,
-                        ACCENT,
-                        TEXT_MUTED,
-                    ] {
-                        let (r, _) =
-                            ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 13.0, c);
-                        ui.add_space(4.0);
+                    let mut chosen: Option<bool> = None;
+                    if theme_option(ui, "Тёмная", !self.light_theme).clicked() {
+                        chosen = Some(false);
+                    }
+                    ui.add_space(6.0);
+                    if theme_option(ui, "Светлая", self.light_theme).clicked() {
+                        chosen = Some(true);
+                    }
+                    if let Some(light) = chosen {
+                        if light != self.light_theme {
+                            self.light_theme = light;
+                            theme::set_light(light);
+                            theme::apply(ui.ctx());
+                            theme::save(light);
+                        }
                     }
                 });
             });
 
         ui.add_space(16.0);
         egui::Frame::none()
-            .fill(BG_CARD)
+            .fill(bg_card())
             .rounding(Rounding::same(16.0))
             .inner_margin(Margin::same(20.0))
             .show(ui, |ui| {
@@ -2754,7 +2761,7 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new("Обновления")
                                 .font(theme::medium(15.0))
-                                .color(TEXT),
+                                .color(text()),
                         );
                         ui.add_space(2.0);
                         ui.label(
@@ -2763,7 +2770,7 @@ impl CryptoLineApp {
                                 env!("CARGO_PKG_VERSION")
                             ))
                             .font(theme::regular(12.0))
-                            .color(TEXT_MUTED),
+                            .color(text_muted()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2784,7 +2791,7 @@ impl CryptoLineApp {
                     ui.label(
                         RichText::new(error)
                             .font(theme::regular(12.0))
-                            .color(RED),
+                            .color(red()),
                     );
                 }
                 if let Some(latest) = self.update_latest.clone() {
@@ -2793,7 +2800,7 @@ impl CryptoLineApp {
                             ui.label(
                                 RichText::new(format!("Доступна версия {}", latest))
                                     .font(theme::medium(13.0))
-                                    .color(AMBER),
+                                    .color(amber()),
                             );
                             let link = self
                                 .update_setup
@@ -2815,7 +2822,7 @@ impl CryptoLineApp {
                                 env!("CARGO_PKG_VERSION")
                             ))
                             .font(theme::regular(12.5))
-                            .color(GREEN),
+                            .color(green()),
                         );
                     }
                 }
@@ -2823,7 +2830,7 @@ impl CryptoLineApp {
 
         ui.add_space(16.0);
         egui::Frame::none()
-            .fill(BG_CARD)
+            .fill(bg_card())
             .rounding(Rounding::same(16.0))
             .inner_margin(Margin::same(20.0))
             .show(ui, |ui| {
@@ -2833,13 +2840,13 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new("Инструкция")
                                 .font(theme::medium(15.0))
-                                .color(TEXT),
+                                .color(text()),
                         );
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new("PDF со скриншотами и подсказками")
                                 .font(theme::regular(12.0))
-                                .color(TEXT_MUTED),
+                                .color(text_muted()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2960,7 +2967,7 @@ impl CryptoLineApp {
             .fixed_pos(Pos2::new(screen.center().x - 230.0, screen.center().y - 120.0))
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(BG_PANEL)
+                    .fill(bg_panel())
                     .rounding(Rounding::same(16.0))
                     .shadow(theme::floating_shadow())
                     .inner_margin(Margin::same(22.0))
@@ -2968,12 +2975,12 @@ impl CryptoLineApp {
                         ui.set_width(420.0);
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                            icons::paint(ui.painter(), r, Icon::Download, ACCENT, 1.8);
+                            icons::paint(ui.painter(), r, Icon::Download, accent(), 1.8);
                             ui.add_space(8.0);
                             ui.label(
                                 RichText::new("Доступна новая версия")
                                     .font(theme::medium(17.0))
-                                    .color(TEXT),
+                                    .color(text()),
                             );
                         });
                         ui.add_space(10.0);
@@ -2984,14 +2991,14 @@ impl CryptoLineApp {
                                 latest
                             ))
                             .font(theme::regular(13.0))
-                            .color(TEXT_SOFT),
+                            .color(text_soft()),
                         );
                         if !self.update_notes.is_empty() {
                             ui.add_space(8.0);
                             ui.label(
                                 RichText::new(&self.update_notes)
                                     .font(theme::regular(12.5))
-                                    .color(TEXT_MUTED),
+                                    .color(text_muted()),
                             );
                         }
                         ui.add_space(16.0);
@@ -3050,7 +3057,7 @@ impl CryptoLineApp {
                 ui.label(
                     RichText::new("Нет документов")
                         .font(theme::medium(17.0))
-                        .color(TEXT),
+                        .color(text()),
                 );
                 ui.add_space(6.0);
                 ui.label(
@@ -3058,7 +3065,7 @@ impl CryptoLineApp {
                         "Добавьте файлы кнопкой «Добавить документы» или перетащите их в окно.",
                     )
                     .font(theme::regular(12.5))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
                 );
             });
             return;
@@ -3085,7 +3092,7 @@ impl CryptoLineApp {
             left.label(
                 RichText::new(format!("Документы · {}", docs.len()))
                     .font(theme::medium(13.0))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
             left.add_space(8.0);
             egui::ScrollArea::vertical()
@@ -3105,14 +3112,14 @@ impl CryptoLineApp {
             right.label(
                 RichText::new(format!("Получатели · {}", certs.len()))
                     .font(theme::medium(13.0))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             );
             right.add_space(8.0);
             if certs.is_empty() {
                 right.label(
                     RichText::new("Загрузите сертификаты в разделе «Сертификаты»")
                         .font(theme::regular(12.5))
-                        .color(TEXT_DIM),
+                        .color(text_dim()),
                 );
             }
             egui::ScrollArea::vertical()
@@ -3418,8 +3425,8 @@ impl CryptoLineApp {
             Color32::from_rgba_unmultiplied(0x1B, 0x1D, 0x26, 220),
         );
         let r = screen.shrink2(Vec2::new(46.0, 36.0));
-        p.rect_stroke(r, Rounding::same(20.0), Stroke::new(2.0_f32, ACCENT));
-        p.circle_filled(screen.center() - Vec2::new(0.0, 34.0), 34.0, ACCENT_SOFT);
+        p.rect_stroke(r, Rounding::same(20.0), Stroke::new(2.0_f32, accent()));
+        p.circle_filled(screen.center() - Vec2::new(0.0, 34.0), 34.0, accent_soft());
         icons::paint(
             &p,
             Rect::from_center_size(
@@ -3427,7 +3434,7 @@ impl CryptoLineApp {
                 Vec2::splat(28.0),
             ),
             Icon::Download,
-            ACCENT,
+            accent(),
             2.0,
         );
         let (title, hint) = if self.active_nav == Nav::Verify {
@@ -3446,14 +3453,14 @@ impl CryptoLineApp {
             Align2::CENTER_CENTER,
             title,
             theme::medium(20.0),
-            TEXT,
+            text(),
         );
         p.text(
             screen.center() + Vec2::new(0.0, 48.0),
             Align2::CENTER_CENTER,
             hint,
             theme::regular(13.0),
-            TEXT_MUTED,
+            text_muted(),
         );
     }
 
@@ -4365,7 +4372,7 @@ impl CryptoLineApp {
             .open(&mut open)
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(BG_PANEL)
+                    .fill(bg_panel())
                     .rounding(Rounding::same(16.0))
                     .inner_margin(Margin::same(22.0))
                     .show(ui, |ui| {
@@ -4373,7 +4380,7 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new("Удалить подписи?")
                                 .font(theme::medium(18.0))
-                                .color(TEXT),
+                                .color(text()),
                         );
                         ui.add_space(6.0);
                         ui.label(
@@ -4381,7 +4388,7 @@ impl CryptoLineApp {
                                 "Файлы подписей .sig / .p7s будут удалены с диска без возможности восстановления.",
                             )
                             .font(theme::regular(12.5))
-                            .color(TEXT_MUTED),
+                            .color(text_muted()),
                         );
                         ui.add_space(16.0);
                         ui.horizontal(|ui| {
@@ -4415,7 +4422,7 @@ impl CryptoLineApp {
             .open(&mut open)
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(BG_PANEL)
+                    .fill(bg_panel())
                     .rounding(Rounding::same(16.0))
                     .inner_margin(Margin::same(22.0))
                     .show(ui, |ui| {
@@ -4423,7 +4430,7 @@ impl CryptoLineApp {
                         ui.label(
                             RichText::new("Большой файл")
                                 .font(theme::medium(18.0))
-                                .color(TEXT),
+                                .color(text()),
                         );
                         ui.add_space(6.0);
                         ui.label(
@@ -4431,7 +4438,7 @@ impl CryptoLineApp {
                                 "Размер файла превышает 50 МБ. Подписание может занять заметное время.",
                             )
                             .font(theme::regular(12.5))
-                            .color(TEXT_MUTED),
+                            .color(text_muted()),
                         );
                         ui.add_space(4.0);
                         if !self.detached {
@@ -4440,7 +4447,7 @@ impl CryptoLineApp {
                                     "В режиме присоединённой подписи содержимое документа будет вложено в файл подписи — он станет больше исходного.",
                                 )
                                 .font(theme::regular(12.0))
-                                .color(AMBER),
+                                .color(amber()),
                             );
                         }
                         ui.add_space(10.0);
@@ -4448,7 +4455,7 @@ impl CryptoLineApp {
                             ui.label(
                                 RichText::new(format!("• {}", file))
                                     .font(theme::regular(12.0))
-                                    .color(TEXT_SOFT),
+                                    .color(text_soft()),
                             );
                         }
                         ui.add_space(16.0);
@@ -4769,28 +4776,28 @@ fn list_row(ui: &mut Ui, selected: bool, title: &str, subtitle: &str) -> Respons
     p.rect_filled(
         rect,
         Rounding::same(10.0),
-        if resp.hovered() { BG_CARD_HOVER } else { BG_CARD },
+        if resp.hovered() { bg_card_hover() } else { bg_card() },
     );
     p.text(
         Pos2::new(rect.left() + 14.0, rect.center().y - 8.0),
         Align2::LEFT_CENTER,
         title,
         theme::medium(13.0),
-        TEXT,
+        text(),
     );
     p.text(
         Pos2::new(rect.left() + 14.0, rect.center().y + 9.0),
         Align2::LEFT_CENTER,
         subtitle,
         theme::regular(11.5),
-        TEXT_MUTED,
+        text_muted(),
     );
     let c = Pos2::new(rect.right() - 20.0, rect.center().y);
-    p.circle_filled(c, 9.0, if selected { ACCENT } else { BG_SUNKEN });
+    p.circle_filled(c, 9.0, if selected { accent() } else { bg_sunken() });
     p.circle_stroke(
         c,
         9.0,
-        Stroke::new(1.2, if selected { ACCENT } else { DIVIDER }),
+        Stroke::new(1.2, if selected { accent() } else { divider() }),
     );
     if selected {
         p.add(egui::Shape::line(
@@ -4812,7 +4819,7 @@ fn list_row(ui: &mut Ui, selected: bool, title: &str, subtitle: &str) -> Respons
 /// с `changed() == true`, если состояние переключили.
 fn check_box(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     let text_w = ui.fonts(|f| {
-        f.layout_no_wrap(label.to_string(), theme::regular(13.0), TEXT_SOFT)
+        f.layout_no_wrap(label.to_string(), theme::regular(13.0), text_soft())
             .size()
             .x
     });
@@ -4826,11 +4833,11 @@ fn check_box(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
         Vec2::splat(16.0),
     );
     let p = ui.painter();
-    p.rect_filled(box_rect, Rounding::same(4.0), lerp_color(BG_SUNKEN, ACCENT, t));
+    p.rect_filled(box_rect, Rounding::same(4.0), lerp_color(bg_sunken(), accent(), t));
     p.rect_stroke(
         box_rect,
         Rounding::same(4.0),
-        Stroke::new(1.2, lerp_color(DIVIDER, ACCENT, t)),
+        Stroke::new(1.2, lerp_color(divider(), accent(), t)),
     );
     if t > 0.05 {
         icons::paint(
@@ -4846,7 +4853,7 @@ fn check_box(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
         Align2::LEFT_CENTER,
         label,
         theme::regular(13.0),
-        lerp_color(TEXT_MUTED, TEXT, t),
+        lerp_color(text_muted(), text(), t),
     );
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -4858,16 +4865,50 @@ fn check_box(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     resp
 }
 
-fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> Response {    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+/// Кнопка выбора темы в настройках.
+fn theme_option(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let text_w = ui
+        .fonts(|f| f.layout_no_wrap(label.to_string(), theme::regular(13.0), text()).size().x)
+        .max(60.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 36.0, 34.0), Sense::click());
+    let p = ui.painter();
+    let t = ease_out_cubic(ui.ctx().animate_bool_with_time(
+        ui.id().with(("theme_opt", label)),
+        selected,
+        dur(FAST),
+    ));
+    let fill = if selected {
+        accent()
+    } else if resp.hovered() {
+        bg_card_hover()
+    } else {
+        bg_sunken()
+    };
+    p.rect_filled(rect, Rounding::same(9.0), fill);
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        theme::medium(13.0),
+        if t > 0.5 || resp.hovered() { text() } else { text_muted() },
+    );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let p = ui.painter();
     if resp.hovered() {
-        p.rect_filled(rect, Rounding::same(9.0), BG_CARD_HOVER);
+        p.rect_filled(rect, Rounding::same(9.0), bg_card_hover());
     }
     icons::paint(
         p,
         Rect::from_center_size(rect.center(), Vec2::splat(size * 0.52)),
         icon,
-        if resp.hovered() { TEXT } else { TEXT_MUTED },
+        if resp.hovered() { text() } else { text_muted() },
         1.7,
     );
     if resp.hovered() {
@@ -4887,7 +4928,7 @@ fn round_add_button(ui: &mut Ui, diameter: f32) -> Response {
     p.circle_filled(
         rect.center(),
         d / 2.0,
-        lerp_color(ACCENT, ACCENT_HOVER, hover),
+        lerp_color(accent(), accent_hover(), hover),
     );
     icons::paint(
         p,
@@ -4908,7 +4949,7 @@ fn sign_spinner(ui: &mut Ui) {
     let p = ui.painter();
     let c = rect.center();
     paint_round_shadow(p, c, 29.0);
-    p.circle_filled(c, 29.0, ACCENT);
+    p.circle_filled(c, 29.0, accent());
     let t = ui.input(|i| i.time) as f32 * 5.0;
     for i in 0..8 {
         let a = t + i as f32 * 0.55;
@@ -4930,7 +4971,7 @@ fn sign_success(ui: &mut Ui, life: f32) {
     let p = ui.painter();
     let c = rect.center();
     paint_round_shadow(p, c, 29.0);
-    p.circle_filled(c, 29.0, ACCENT);
+    p.circle_filled(c, 29.0, accent());
     let pop = (1.0 - life).min(1.0);
     let scale = 1.0 + 0.08 * pop;
     icons::paint(
@@ -4958,7 +4999,7 @@ fn action_button(ui: &mut Ui, icon: Icon) -> Response {
     p.circle_filled(
         rect.center(),
         radius,
-        lerp_color(ACCENT, ACCENT_HOVER, hover),
+        lerp_color(accent(), accent_hover(), hover),
     );
     icons::paint(
         p,
@@ -5095,7 +5136,7 @@ fn folder_button(ui: &mut Ui) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(138.0, 28.0), Sense::click());
     let p = ui.painter();
     if resp.hovered() {
-        p.rect_filled(rect, Rounding::same(8.0), BG_CARD_HOVER);
+        p.rect_filled(rect, Rounding::same(8.0), bg_card_hover());
     }
     icons::paint(
         p,
@@ -5104,7 +5145,7 @@ fn folder_button(ui: &mut Ui) -> Response {
             Vec2::splat(14.0),
         ),
         Icon::Folder,
-        if resp.hovered() { TEXT } else { ACCENT },
+        if resp.hovered() { text() } else { accent() },
         1.5,
     );
     p.text(
@@ -5112,7 +5153,7 @@ fn folder_button(ui: &mut Ui) -> Response {
         Align2::LEFT_CENTER,
         "Открыть папку",
         theme::regular(12.0),
-        if resp.hovered() { TEXT } else { ACCENT },
+        if resp.hovered() { text() } else { accent() },
     );
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -5133,7 +5174,7 @@ fn caption_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
             if danger {
                 Color32::from_rgb(0xE0, 0x45, 0x45)
             } else {
-                BG_CARD_HOVER
+                bg_card_hover()
             },
         );
     }
@@ -5141,7 +5182,7 @@ fn caption_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
         p,
         Rect::from_center_size(rect.center(), Vec2::splat(10.0)),
         icon,
-        if resp.hovered() { TEXT } else { TEXT_SOFT },
+        if resp.hovered() { text() } else { text_soft() },
         1.2,
     );
     if resp.hovered() {
@@ -5155,13 +5196,13 @@ fn menu_button(ui: &mut Ui, active: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
     let p = ui.painter();
     if resp.hovered() {
-        p.rect_filled(rect, Rounding::same(9.0), BG_CARD_HOVER);
+        p.rect_filled(rect, Rounding::same(9.0), bg_card_hover());
     }
     icons::paint(
         p,
         Rect::from_center_size(rect.center(), Vec2::splat(17.0)),
         Icon::Menu,
-        if resp.hovered() || active { TEXT } else { TEXT_MUTED },
+        if resp.hovered() || active { text() } else { text_muted() },
         1.7,
     );
     if resp.hovered() {
@@ -5177,7 +5218,7 @@ fn menu_button(ui: &mut Ui, active: bool) -> Response {
         if resp.hovered() {
             Color32::from_rgb(0xF0, 0x6B, 0x6B)
         } else {
-            RED
+            red()
         },
     );
     p.text(
@@ -5202,7 +5243,7 @@ fn accent_button(ui: &mut Ui, label: &str, icon: Icon) -> Response {
     let width = (text_w + 60.0).clamp(150.0, 320.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::click());
     let p = ui.painter();
-    let fill = if resp.hovered() { ACCENT_HOVER } else { ACCENT };
+    let fill = if resp.hovered() { accent_hover() } else { accent() };
     p.rect_filled(rect, Rounding::same(10.0), fill);
     icons::paint(
         p,
@@ -5230,7 +5271,7 @@ fn accent_button(ui: &mut Ui, label: &str, icon: Icon) -> Response {
 fn secondary_button(ui: &mut Ui, label: &str, icon: Icon) -> Response {
     let width = ui
         .fonts(|f| {
-            f.layout_no_wrap(label.to_string(), theme::regular(13.5), TEXT_SOFT)
+            f.layout_no_wrap(label.to_string(), theme::regular(13.5), text_soft())
                 .size()
                 .x
         })
@@ -5240,7 +5281,7 @@ fn secondary_button(ui: &mut Ui, label: &str, icon: Icon) -> Response {
     p.rect_filled(
         rect,
         Rounding::same(10.0),
-        if resp.hovered() { BG_CARD_HOVER } else { BG_SUNKEN },
+        if resp.hovered() { bg_card_hover() } else { bg_sunken() },
     );
     icons::paint(
         p,
@@ -5249,7 +5290,7 @@ fn secondary_button(ui: &mut Ui, label: &str, icon: Icon) -> Response {
             Vec2::splat(16.0),
         ),
         icon,
-        if resp.hovered() { TEXT } else { TEXT_MUTED },
+        if resp.hovered() { text() } else { text_muted() },
         1.7,
     );
     p.text(
@@ -5257,7 +5298,7 @@ fn secondary_button(ui: &mut Ui, label: &str, icon: Icon) -> Response {
         Align2::LEFT_CENTER,
         label,
         theme::regular(13.5),
-        TEXT_SOFT,
+        text_soft(),
     );
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -5270,7 +5311,7 @@ fn count_badge(ui: &mut Ui, n: usize) {
     let width = if n > 99 { 30.0 } else { 23.0 };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 23.0), Sense::hover());
     let p = ui.painter();
-    p.circle_filled(rect.center(), 11.5, ACCENT);
+    p.circle_filled(rect.center(), 11.5, accent());
     p.text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -5309,12 +5350,12 @@ fn dropdown_button(ui: &mut Ui, label: &str, width: f32, filled: bool) -> Respon
     let p = ui.painter();
     let bg = if filled {
         if resp.hovered() {
-            BG_CARD_HOVER
+            bg_card_hover()
         } else {
-            Color32::from_rgb(0x3B, 0x3F, 0x52)
+            bg_chip()
         }
     } else if resp.hovered() {
-        BG_CARD_HOVER
+        bg_card_hover()
     } else {
         Color32::TRANSPARENT
     };
@@ -5324,7 +5365,7 @@ fn dropdown_button(ui: &mut Ui, label: &str, width: f32, filled: bool) -> Respon
         Align2::LEFT_CENTER,
         label,
         theme::regular(13.0),
-        if filled { TEXT } else { TEXT_MUTED },
+        if filled { text() } else { text_muted() },
     );
     icons::paint(
         p,
@@ -5333,7 +5374,7 @@ fn dropdown_button(ui: &mut Ui, label: &str, width: f32, filled: bool) -> Respon
             Vec2::splat(11.0),
         ),
         Icon::ChevronDown,
-        TEXT_MUTED,
+        text_muted(),
         1.5,
     );
     if resp.hovered() {
@@ -5405,7 +5446,7 @@ fn toggle_row(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     p.rect_filled(
         track,
         Rounding::same(10.0),
-        lerp_color(Color32::from_rgb(0x4A, 0x4E, 0x5F), ACCENT, t),
+        lerp_color(toggle_off(), accent(), t),
     );
     let knob_x = track.left() + 10.0 + (track.width() - 20.0) * t;
     p.circle_filled(Pos2::new(knob_x, track.center().y), 7.0, Color32::WHITE);
@@ -5414,7 +5455,7 @@ fn toggle_row(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
         Align2::LEFT_CENTER,
         label,
         theme::regular(13.5),
-        lerp_color(TEXT_SOFT, TEXT, if resp.hovered() { 1.0 } else { t * 0.4 }),
+        lerp_color(text_soft(), text(), if resp.hovered() { 1.0 } else { t * 0.4 }),
     );
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -5429,13 +5470,13 @@ fn small_close(ui: &mut Ui) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
     let p = ui.painter();
     if resp.hovered() {
-        p.circle_filled(rect.center(), 8.0, Color32::from_rgb(0x4A, 0x4E, 0x62));
+        p.circle_filled(rect.center(), 8.0, bg_card_hover());
     }
     icons::paint(
         p,
         Rect::from_center_size(rect.center(), Vec2::splat(9.0)),
         Icon::Close,
-        if resp.hovered() { TEXT } else { TEXT_MUTED },
+        if resp.hovered() { text() } else { text_muted() },
         1.4,
     );
     if resp.hovered() {
@@ -5448,7 +5489,7 @@ fn check_mark(ui: &mut Ui, checked: bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
     let p = ui.painter();
     if checked {
-        p.circle_filled(rect.center(), 11.0, ACCENT);
+        p.circle_filled(rect.center(), 11.0, accent());
         icons::paint(
             p,
             Rect::from_center_size(rect.center(), Vec2::splat(12.0)),
@@ -5460,7 +5501,7 @@ fn check_mark(ui: &mut Ui, checked: bool) {
         p.circle_stroke(
             rect.center(),
             10.0,
-            Stroke::new(1.4_f32, Color32::from_rgb(0x55, 0x59, 0x6C)),
+            Stroke::new(1.4_f32, divider()),
         );
     }
 }
@@ -5477,8 +5518,8 @@ fn avatar(ui: &mut Ui, name: &str, sub: &str, valid: &str) {
         Color32::WHITE,
     );
     let badge = Pos2::new(rect.right() - 5.0, rect.bottom() - 5.0);
-    p.circle_filled(badge, 8.0, BG_CARD);
-    p.circle_filled(badge, 6.0, GREEN);
+    p.circle_filled(badge, 8.0, bg_card());
+    p.circle_filled(badge, 6.0, green());
     icons::paint(
         p,
         Rect::from_center_size(badge, Vec2::splat(8.0)),
@@ -5549,10 +5590,10 @@ fn related_files(ui: &mut Ui, file: &FileEntry) {
                 .and_then(|e| e.to_str())
                 .unwrap_or("sig")
                 .to_uppercase();
-            file_badge(ui, &format!(".{}", ext), ACCENT);
+            file_badge(ui, &format!(".{}", ext), accent());
         }
         if file.zip_path().exists() {
-            file_badge(ui, ".ZIP", ZIP_YELLOW);
+            file_badge(ui, ".ZIP", zip_yellow());
         }
     });
 }
@@ -5591,7 +5632,7 @@ fn meta_row(ui: &mut Ui, label: &str, value: &str, value_color: Color32, mono: b
             egui::Label::new(
                 RichText::new(label)
                     .font(theme::regular(12.5))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             ),
         );
         let value_w = (ui.available_width() - 6.0).max(60.0);
@@ -5617,13 +5658,13 @@ fn page_header(ui: &mut Ui, title: &str, subtitle: &str) {
     ui.label(
         RichText::new(title)
             .font(theme::medium(25.0))
-            .color(TEXT),
+            .color(text()),
     );
     ui.add_space(4.0);
     ui.label(
         RichText::new(subtitle)
             .font(theme::regular(13.0))
-            .color(TEXT_MUTED),
+            .color(text_muted()),
     );
 }
 
@@ -5632,25 +5673,25 @@ fn empty_panel(ui: &mut Ui, icon: Icon, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(76.0), Sense::hover());
         let p = ui.painter();
-        p.circle_filled(r.center(), 38.0, BG_CARD);
+        p.circle_filled(r.center(), 38.0, bg_card());
         icons::paint(
             p,
             Rect::from_center_size(r.center(), Vec2::splat(30.0)),
             icon,
-            TEXT_MUTED,
+            text_muted(),
             1.6,
         );
         ui.add_space(14.0);
         ui.label(
             RichText::new(title)
                 .font(theme::medium(16.0))
-                .color(TEXT_SOFT),
+                .color(text_soft()),
         );
         ui.add_space(4.0);
         ui.label(
             RichText::new(hint)
                 .font(theme::regular(13.0))
-                .color(TEXT_MUTED),
+                .color(text_muted()),
         );
     });
 }
@@ -5662,19 +5703,19 @@ fn setting_row(ui: &mut Ui, label: &str, value: &str, ok: bool) {
             egui::Label::new(
                 RichText::new(label)
                     .font(theme::regular(12.5))
-                    .color(TEXT_MUTED),
+                    .color(text_muted()),
             ),
         );
         ui.label(
             RichText::new(value)
                 .font(theme::mono(11.5))
-                .color(TEXT_SOFT),
+                .color(text_soft()),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
                 RichText::new(if ok { "OK" } else { "нет" })
                     .font(theme::medium(11.5))
-                    .color(if ok { GREEN } else { RED }),
+                    .color(if ok { green() } else { red() }),
             );
         });
     });
@@ -5810,8 +5851,8 @@ fn initials(name: &str) -> String {
 
 fn avatar_color(name: &str) -> Color32 {
     let sum: u32 = name.bytes().map(|b| b as u32).sum();
-    const PALETTE: [Color32; 4] = [ACCENT, PURPLE, TEAL, Color32::from_rgb(0x4F, 0x8E, 0xF7)];
-    PALETTE[(sum as usize) % PALETTE.len()]
+    let palette = [accent(), purple(), teal(), Color32::from_rgb(0x4F, 0x8E, 0xF7)];
+    palette[(sum as usize) % palette.len()]
 }
 
 fn file_display(path: &Path) -> String {

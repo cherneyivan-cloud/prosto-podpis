@@ -1,6 +1,6 @@
 ﻿[package]
 name = "cryptoline-standalone"
-version = "1.2.6"
+version = "1.2.7"
 edition = "2021"
 rust-version = "1.85"
 
@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 egui = "0.27"
-eframe = "0.27"
+eframe = { version = "0.27", features = ["wgpu"] }
 rfd = "0.14"  # Р”РёР°Р»РѕРіРё С„Р°Р№Р»РѕРІ
 raw-window-handle = "0.6"  # HWND РѕРєРЅР° РґР»СЏ Win32-С…РµР»РїРµСЂРѕРІ
 
