@@ -2498,7 +2498,23 @@ impl CryptoLineApp {
                 });
                 ui.add_space(6.0);
 
+                // В egui 0.27 ScrollArea на первом кадре рисует содержимое без
+                // ограничения по высоте (content_is_too_large ещё false), пока
+                // не произойдёт перерисовка. Поэтому сразу ограничиваем область
+                // отрисовки списка, чтобы длинный список не вылезал за карточку.
+                let list_rect = Rect::from_min_size(
+                    ui.cursor().min,
+                    Vec2::new(ui.available_width(), 140.0),
+                );
+                let previous_clip = ui.clip_rect();
+                ui.set_clip_rect(previous_clip.intersect(list_rect));
+
                 egui::ScrollArea::vertical()
+                    .id_source(if documents {
+                        "verify_docs_scroll"
+                    } else {
+                        "verify_sigs_scroll"
+                    })
                     .max_height(140.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -2534,6 +2550,7 @@ impl CryptoLineApp {
                             });
                         }
                     });
+                ui.set_clip_rect(previous_clip);
             });
 
         if let Some(index) = remove {
