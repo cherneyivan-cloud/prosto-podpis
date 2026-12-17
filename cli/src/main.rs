@@ -287,13 +287,24 @@ fn default_sig_path(file: &Path, subjects: &[Vec<u8>]) -> PathBuf {
 fn verify_file(file: &PathBuf, signature: &PathBuf) -> Result<()> {
     let file_data = read_file(file)?;
     let sig_bytes = read_file(signature)?;
-    // Подпись может быть как Base64 (.sig с порталов), так и бинарным DER/BER.
+    // Подпись может быть бинарным DER/BER, Base64-текстом или PEM
+    // («-----BEGIN CMS----- … -----END CMS-----» / «-----BEGIN PKCS7-----»).
     let cms_der = if sig_bytes.first() == Some(&0x30) {
         sig_bytes
     } else {
         let text = String::from_utf8_lossy(&sig_bytes);
         let text = text.trim_start_matches('\u{feff}');
-        decode_base64(text)?
+        let body: String = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("-----"))
+            .collect::<Vec<_>>()
+            .join("");
+        if body.trim().is_empty() {
+            return Err(CryptolineError::Base64Error(
+                "пустой файл подписи".to_string(),
+            ));
+        }
+        decode_base64(&body)?
     };
 
     let components = cryptoline_rust::cms::extract_cms_components(&cms_der)?;
