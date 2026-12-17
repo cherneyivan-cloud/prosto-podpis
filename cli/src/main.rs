@@ -310,9 +310,9 @@ fn verify_file(file: &PathBuf, signature: &PathBuf) -> Result<()> {
     let components = cryptoline_rust::cms::extract_cms_components(&cms_der)?;
     let certificate = components
         .certificate
-        .as_ref()
+        .clone()
         .ok_or_else(|| CryptolineError::CmsParseError("подпись без сертификата".to_string()))?;
-    let parts = parse_certificate(certificate)?;
+    let mut parts = parse_certificate(&certificate)?;
 
     // 1. Целостность файла: messageDigest из атрибутов.
     let file_digest = gost_hash_data(&file_data);
@@ -326,12 +326,29 @@ fn verify_file(file: &PathBuf, signature: &PathBuf) -> Result<()> {
         if digest_ok { "✓" } else { "✗" }
     );
 
-    // 2. Подпись по хешу подписанных атрибутов.
+    // 2. Подпись по хешу подписанных атрибутов. Если сертификат подписанта
+    // определён неверно (например, CMS с цепочкой УЦ или SubjectKeyIdentifier),
+    // пробуем остальные сертификаты из набора.
     let attrs_digest = gost_hash_data(&components.signed_attrs_raw);
     let signer = GostSigner::new();
-    let sig_ok = signer
+    let mut sig_ok = signer
         .verify(&parts.public_key, &attrs_digest, &components.signature)
         .unwrap_or(false);
+    if !sig_ok {
+        for cert in &components.certificates {
+            if let Ok(candidate) = parse_certificate(cert) {
+                if candidate.public_key != parts.public_key
+                    && signer
+                        .verify(&candidate.public_key, &attrs_digest, &components.signature)
+                        .unwrap_or(false)
+                {
+                    parts = candidate;
+                    sig_ok = true;
+                    break;
+                }
+            }
+        }
+    }
     println!(
         "  {} подпись сертификата",
         if sig_ok { "✓" } else { "✗" }

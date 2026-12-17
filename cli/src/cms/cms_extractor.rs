@@ -13,8 +13,10 @@ pub struct CmsComponents {
     pub signed_attrs_raw: Vec<u8>,
     /// Хеш сообщения из атрибутов (если присутствует)
     pub message_digest: Option<Vec<u8>>,
-    /// Сертификат (если присутствует)
+    /// Сертификат подписанта (если присутствует)
     pub certificate: Option<Vec<u8>>,
+    /// Все сертификаты из CMS (цепочка может содержать УЦ раньше подписанта)
+    pub certificates: Vec<Vec<u8>>,
 }
 
 /// Helper для DER парсинга
@@ -90,6 +92,30 @@ fn parse_one(data: &[u8], mut pos: usize) -> Result<(DerNode, usize)> {
     Ok((DerNode { tag, value }, pos))
 }
 
+/// Полный TLV (тег + длина + значение) и позиция после него.
+fn parse_raw_tlv(data: &[u8], pos: usize) -> Result<(DerNode, Vec<u8>, usize)> {
+    let start = pos;
+    let (node, next) = parse_one(data, pos)?;
+    Ok((node, data[start..next].to_vec(), next))
+}
+
+fn parse_cert_set(raw: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos < raw.len() {
+        match parse_raw_tlv(raw, pos) {
+            Ok((node, bytes, next)) if next > pos => {
+                if node.tag == 0x30 {
+                    out.push(bytes);
+                }
+                pos = next;
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
 pub fn extract_cms_components(der_data: &[u8]) -> Result<CmsComponents> {
     let mut pos = 0;
     
@@ -134,12 +160,16 @@ pub fn extract_cms_components(der_data: &[u8]) -> Result<CmsComponents> {
     
     // [0] certificates (optional)
     let mut sd_pos = sd_pos;
-    let mut certificate = None;
+    let mut certificates_raw: Option<Vec<u8>> = None;
     if sd_pos < signed_data.value.len() && signed_data.value[sd_pos] == 0xA0 {
         let (certs_field, new_pos) = parse_one(&signed_data.value, sd_pos)?;
-        certificate = Some(certs_field.value);
+        certificates_raw = Some(certs_field.value);
         sd_pos = new_pos;
     }
+    let all_certs = certificates_raw
+        .as_deref()
+        .map(parse_cert_set)
+        .unwrap_or_default();
     
     // signerInfos SET
     let (signer_infos, _) = parse_one(&signed_data.value, sd_pos)?;
@@ -163,8 +193,33 @@ pub fn extract_cms_components(der_data: &[u8]) -> Result<CmsComponents> {
     // version
     let (_, si_pos) = parse_one(&signer_info.value, si_pos)?;
     
-    // sid (IssuerAndSerialNumber)
-    let (_, si_pos) = parse_one(&signer_info.value, si_pos)?;
+    // sid (IssuerAndSerialNumber): выбираем сертификат подписанта по
+    // issuer + serial, а не первый сертификат из набора (в цепочке
+    // первым часто идёт сертификат УЦ).
+    let (sid_field, si_pos) = parse_one(&signer_info.value, si_pos)?;
+    let mut certificate = None;
+    if sid_field.tag == 0x30 {
+        let mut sid_pos = 0;
+        if let Ok((_, issuer_raw, next)) = parse_raw_tlv(&sid_field.value, sid_pos) {
+            sid_pos = next;
+            if let Ok((serial_node, _)) = parse_one(&sid_field.value, sid_pos) {
+                for raw_cert in &all_certs {
+                    if let Ok(parts) = crate::crypto::cert_util::parse_certificate(raw_cert) {
+                        if parts.serial == serial_node.value && parts.issuer == issuer_raw {
+                            certificate = Some(raw_cert.clone());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if certificate.is_none() {
+        certificate = all_certs
+            .first()
+            .cloned()
+            .or_else(|| certificates_raw.clone());
+    }
     
     // digestAlgorithm
     let (_, si_pos) = parse_one(&signer_info.value, si_pos)?;
@@ -219,6 +274,7 @@ pub fn extract_cms_components(der_data: &[u8]) -> Result<CmsComponents> {
         signed_attrs_raw,
         message_digest,
         certificate,
+        certificates: all_certs,
     })
 }
 
