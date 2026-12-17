@@ -45,6 +45,11 @@ const GGE_FORMAT_WARNING: &str =
 const GGE_TYPE_WARNING: &str =
     "Данный тип подписи не поддерживается на сайте gge.ru";
 
+/// Расширения документов, которые добавляются в очередь подписания.
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "doc", "docx", "xml", "txt", "rtf", "odt", "xls", "xlsx", "enc", "gge",
+];
+
 /// Размер кнопок на полосе заголовка.
 const CAPTION_BUTTON_W: f32 = 46.0;
 const CAPTION_BUTTON_H: f32 = 34.0;
@@ -1285,6 +1290,22 @@ impl CryptoLineApp {
                 if round_add_button(ui, 42.0).clicked() {
                     self.add_files();
                 }
+                ui.add_space(8.0);
+                if secondary_button(ui, "Очистить подписанные файлы", Icon::Trash)
+                    .on_hover_text(
+                        "Убрать из списка файлы со статусом «Подписан».\nФайлы на диске не удаляются.",
+                    )
+                    .clicked()
+                {
+                    self.clear_signed_files();
+                }
+                ui.add_space(6.0);
+                if secondary_button(ui, "Указать каталог", Icon::Folder)
+                    .on_hover_text("Указать каталог для загрузки файлов")
+                    .clicked()
+                {
+                    self.load_directory();
+                }
             });
         });
 
@@ -1396,7 +1417,7 @@ impl CryptoLineApp {
             );
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Перетащите файлы сюда или нажмите «+»")
+                RichText::new("Перетащите файлы сюда, нажмите «+» или «Указать каталог»")
                     .font(theme::regular(13.0))
                     .color(text_muted()),
             );
@@ -3494,12 +3515,7 @@ impl CryptoLineApp {
 
     fn add_files(&mut self) {
         if let Some(paths) = rfd::FileDialog::new()
-            .add_filter(
-                "Документы",
-                &[
-                    "pdf", "doc", "docx", "xml", "txt", "rtf", "odt", "xls", "xlsx", "enc",
-                ],
-            )
+            .add_filter("Документы", DOCUMENT_EXTENSIONS)
             .add_filter("Все файлы", &["*"])
             .set_title("Выбрать файлы для подписи")
             .pick_files()
@@ -3514,6 +3530,125 @@ impl CryptoLineApp {
                 self.message = format!("Добавлено файлов: {}", added);
             }
         }
+    }
+
+    /// Добавляет в очередь документы из выбранного каталога (без подпапок).
+    fn load_directory(&mut self) {
+        let Some(dir) = rfd::FileDialog::new()
+            .set_title("Указать каталог для загрузки файлов")
+            .pick_folder()
+        else {
+            return;
+        };
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                self.message = format!("Не удалось открыть каталог: {}", e);
+                return;
+            }
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                if !path.is_file() {
+                    return None;
+                }
+                let name = path.file_name()?.to_string_lossy().to_string();
+                if name.starts_with('.') || name.starts_with("~$") {
+                    return None;
+                }
+                if name == "Отчёт о подписях.txt" || name == "Отчёт о подписях.xlsx" {
+                    return None;
+                }
+                if is_signature_path(&path) {
+                    return None;
+                }
+                let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+                if DOCUMENT_EXTENSIONS.contains(&ext.as_str()) {
+                    Some(path)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        paths.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+
+        let total = paths.len();
+        let mut added = 0;
+        for path in paths {
+            if self.push_file(path) {
+                added += 1;
+            }
+        }
+        self.message = if added > 0 {
+            format!(
+                "Из каталога загружено файлов: {} · всего в списке: {}",
+                added,
+                self.files.len()
+            )
+        } else if total == 0 {
+            "В выбранном каталоге не найдено файлов документов".to_string()
+        } else {
+            "Все документы из каталога уже в списке".to_string()
+        };
+    }
+
+    /// Убирает из очереди файлы, отмеченные как подписанные.
+    fn clear_signed_files(&mut self) {
+        if self.signing.is_some() {
+            self.message = "Дождитесь окончания подписания".to_string();
+            return;
+        }
+        let removed = self
+            .files
+            .iter()
+            .filter(|f| f.status == FileStatus::Signed)
+            .count();
+        if removed == 0 {
+            self.message = "Подписанных файлов в списке нет".to_string();
+            return;
+        }
+
+        let active_path = self
+            .active_file
+            .and_then(|idx| self.files.get(idx))
+            .map(|f| f.path.clone());
+        let selected_paths: Vec<PathBuf> = self
+            .selected_files
+            .iter()
+            .filter_map(|&idx| self.files.get(idx))
+            .map(|f| f.path.clone())
+            .collect();
+
+        self.files.retain(|f| f.status != FileStatus::Signed);
+        self.selected_files = self
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| selected_paths.contains(&f.path))
+            .map(|(idx, _)| idx)
+            .collect();
+        self.active_file = active_path.and_then(|path| {
+            self.files.iter().position(|f| f.path == path)
+        });
+        if self.active_file.is_none() && !self.files.is_empty() {
+            self.active_file = Some(0);
+            if self.selected_files.is_empty() {
+                self.selected_files.push(0);
+            }
+        }
+        if self.active_file.is_none() {
+            self.selected_files.clear();
+        }
+
+        // Старый запрос хеша мог относиться к удалённому файлу.
+        self.hash_rx = None;
+        self.hash_pending = None;
+        if let Some(idx) = self.active_file {
+            self.request_hash(idx);
+        }
+        self.message = format!("Очищено подписанных файлов: {}", removed);
     }
 
     fn push_file(&mut self, path: PathBuf) -> bool {
