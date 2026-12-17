@@ -50,6 +50,9 @@ const DOCUMENT_EXTENSIONS: &[&str] = &[
     "pdf", "doc", "docx", "xml", "txt", "rtf", "odt", "xls", "xlsx", "enc", "gge",
 ];
 
+/// Страница проверки подписи на портале e-trust.gosuslugi.ru.
+const ETRUST_CHECK_URL: &str = "https://e-trust.gosuslugi.ru/check/sign";
+
 /// Размер кнопок на полосе заголовка.
 const CAPTION_BUTTON_W: f32 = 46.0;
 const CAPTION_BUTTON_H: f32 = 34.0;
@@ -2388,6 +2391,14 @@ impl CryptoLineApp {
                 self.verify_docs.clear();
                 self.verify_sigs.clear();
                 self.verify_items.clear();
+            }
+            if secondary_button(ui, "Проверить на сайте e-trust.gosuslugi.ru", Icon::Shield)
+                .on_hover_text(format!("Открыть в браузере {}", ETRUST_CHECK_URL))
+                .clicked()
+            {
+                open_external(ETRUST_CHECK_URL);
+                self.message =
+                    "Открыта страница проверки подписи на e-trust.gosuslugi.ru".to_string();
             }
         });
 
