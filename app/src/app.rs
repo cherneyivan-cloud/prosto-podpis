@@ -2534,6 +2534,15 @@ impl CryptoLineApp {
             Some((false, _)) => (Icon::Close, red()),
             None => (Icon::File, text_dim()),
         };
+        let signer = item
+            .result
+            .as_ref()
+            .and_then(|(_, detail)| signer_name_from_verify_detail(detail));
+        let owner = item
+            .result
+            .as_ref()
+            .and_then(|(_, detail)| owner_from_verify_detail(detail));
+        let mut rename_clicked = false;
 
         egui::Frame::none()
             .fill(bg_card())
@@ -2579,7 +2588,10 @@ impl CryptoLineApp {
                             let summary = if *ok {
                                 "Подпись верна".to_string()
                             } else {
-                                detail.lines().next().unwrap_or("Ошибка").to_string()
+                                format!(
+                                    "Подпись недействительна: {}",
+                                    verify_failure_reason(detail)
+                                )
                             };
                             ui.add(
                                 egui::Label::new(
@@ -2591,9 +2603,121 @@ impl CryptoLineApp {
                             )
                             .on_hover_text(detail.clone());
                         }
+
+                        if let Some(signer) = &signer {
+                            ui.label(
+                                RichText::new(format!("Подписант: {}", signer))
+                                    .font(theme::regular(11.5))
+                                    .color(text_soft()),
+                            );
+                        }
                     });
+
+                    if let Some(owner) = &owner {
+                        let ext = item
+                            .sig
+                            .as_ref()
+                            .and_then(|p| p.extension())
+                            .and_then(|e| e.to_str())
+                            .unwrap_or("sig");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if secondary_button(ui, "Переименовать ФИО+sig", Icon::Pen)
+                                .on_hover_text(format!(
+                                    "Переименовать файл подписи в «{}.{}»",
+                                    owner, ext
+                                ))
+                                .clicked()
+                            {
+                                rename_clicked = true;
+                            }
+                        });
+                    }
                 });
             });
+
+        if rename_clicked {
+            self.rename_verify_signature(index);
+        }
+    }
+
+    /// Переименовывает файл подписи в `<ФИО подписанта>.<ext>` (например, «Артемьев_МЮ.sig»).
+    fn rename_verify_signature(&mut self, index: usize) {
+        let Some(item) = self.verify_items.get(index) else {
+            return;
+        };
+        let Some(sig) = item.sig.clone() else {
+            self.message = "Файл подписи не выбран".to_string();
+            return;
+        };
+        let Some(detail) = item.result.as_ref().map(|(_, d)| d.clone()) else {
+            self.message = "Сначала проверьте подпись".to_string();
+            return;
+        };
+        let Some(owner) = owner_from_verify_detail(&detail) else {
+            self.message = "Не удалось определить ФИО подписавшего".to_string();
+            return;
+        };
+        let ext = sig.extension().and_then(|e| e.to_str()).unwrap_or("sig");
+        let Some(dir) = sig.parent() else {
+            return;
+        };
+
+        let mut target = dir.join(format!("{}.{}", owner, ext));
+        if target == sig {
+            self.message = format!(
+                "Файл подписи уже назван по ФИО: {}",
+                file_display(&target)
+            );
+            return;
+        }
+        if target.exists() {
+            let mut n = 2;
+            loop {
+                let candidate = dir.join(format!("{}_{}.{}", owner, n, ext));
+                if !candidate.exists() {
+                    target = candidate;
+                    break;
+                }
+                n += 1;
+                if n > 999 {
+                    self.message =
+                        "Не удалось подобрать свободное имя для файла подписи".to_string();
+                    return;
+                }
+            }
+        }
+
+        if let Err(e) = std::fs::rename(&sig, &target) {
+            self.message = format!(
+                "Не удалось переименовать {}: {}",
+                file_display(&sig),
+                e
+            );
+            return;
+        }
+
+        for item in &mut self.verify_items {
+            if item.sig.as_deref() == Some(sig.as_path()) {
+                item.sig = Some(target.clone());
+            }
+        }
+        for path in &mut self.verify_sigs {
+            if path == &sig {
+                *path = target.clone();
+            }
+        }
+        for file in &mut self.files {
+            for signature in &mut file.signatures {
+                if signature.path.as_deref() == Some(sig.as_path()) {
+                    signature.path = Some(target.clone());
+                }
+            }
+        }
+        self.message = format!(
+            "Подпись переименована: {} → {}",
+            file_display(&sig),
+            file_display(&target)
+        );
     }
 
     /// Проверяет все сопоставленные пары.
@@ -4881,15 +5005,26 @@ impl CryptoLineApp {
                 let parent = parent.to_path_buf();
                 let _ = self.write_reports(&parent);
             }
+            let signer = signer_name_from_verify_detail(&detail)
+                .map(|name| format!(" · {}", name))
+                .unwrap_or_default();
             self.message = match renamed {
                 Some(path) => format!(
-                    "Подпись верна · файл подписи: {}",
+                    "Подпись верна{} · файл подписи: {}",
+                    signer,
                     file_display(&path)
                 ),
-                None => format!("Подпись верна · {}", file_display(&file)),
+                None => format!("Подпись верна{} · {}", signer, file_display(&file)),
             };
         } else {
-            self.message = format!("Подпись недействительна · {}", detail);
+            let signer = signer_name_from_verify_detail(&detail)
+                .map(|name| format!("{} · ", name))
+                .unwrap_or_default();
+            self.message = format!(
+                "Подпись недействительна: {}{}",
+                signer,
+                verify_failure_reason(&detail)
+            );
         }
     }
 
@@ -6542,6 +6677,57 @@ fn owner_from_verify_detail(detail: &str) -> Option<String> {
         Some(surname)
     } else {
         Some(format!("{}_{}", surname, initials))
+    }
+}
+
+/// ФИО подписанта для показа: «Фамилия Имя Отчество» (или CN для организаций).
+fn signer_name_from_verify_detail(detail: &str) -> Option<String> {
+    let line = detail
+        .lines()
+        .find(|line| line.contains("SURNAME=") || line.contains("CN="))?;
+    let surname = field_value(line, "SURNAME=");
+    let given = field_value(line, "GIVENNAME=");
+    let cn = field_value(line, "CN=");
+    match (surname, given) {
+        (Some(surname), Some(given)) => Some(format!(
+            "{} {}",
+            owner_title(&surname),
+            owner_title(&given)
+        )),
+        (Some(surname), None) => Some(owner_title(&surname)),
+        (None, Some(given)) => Some(owner_title(&given)),
+        (None, None) => cn,
+    }
+}
+
+/// Короткая причина ошибки проверки для строки результата.
+fn verify_failure_reason(detail: &str) -> String {
+    let failed = |line: &str| line.contains('✗') || line.contains('×');
+    let digest_failed = detail
+        .lines()
+        .any(|line| failed(line) && line.contains("messageDigest"));
+    let signature_failed = detail
+        .lines()
+        .any(|line| failed(line) && line.contains("подпись сертификата"));
+    match (digest_failed, signature_failed) {
+        (true, false) => {
+            "документ изменён после подписания (messageDigest не совпадает)".to_string()
+        }
+        (false, true) => "недействительна подпись сертификата".to_string(),
+        (true, true) => {
+            "документ изменён после подписания и недействительна подпись сертификата"
+                .to_string()
+        }
+        (false, false) => detail
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .map(|line| {
+                line.trim_start_matches(['×', '✗', '•', '✓', ' '])
+                    .trim()
+                    .to_string()
+            })
+            .filter(|line| !line.is_empty())
+            .unwrap_or_else(|| "ошибка проверки".to_string()),
     }
 }
 
