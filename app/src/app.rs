@@ -358,6 +358,7 @@ pub struct CryptoLineApp {
     update_notes: String,
     update_error: Option<String>,
     update_rx: Option<mpsc::Receiver<Option<String>>>,
+    etrust_rx: Option<mpsc::Receiver<Result<String, String>>>,
     update_manual: bool,
     update_dialog: bool,
     update_auto_done: bool,
@@ -456,6 +457,7 @@ impl Default for CryptoLineApp {
             update_notes: String::new(),
             update_error: None,
             update_rx: None,
+            etrust_rx: None,
             update_manual: false,
             update_dialog: false,
             update_auto_done: false,
@@ -516,6 +518,7 @@ impl eframe::App for CryptoLineApp {
         self.poll_hash();
         self.poll_signing(ctx);
         self.poll_updates(ctx);
+        self.poll_etrust();
         self.handle_dropped(ctx);
 
         // Проверка обновлений при запуске — один раз, после заставки.
@@ -2393,16 +2396,26 @@ impl CryptoLineApp {
                 self.verify_items.clear();
             }
             if secondary_button(ui, "Проверить на сайте e-trust.gosuslugi.ru", Icon::Shield)
-                .on_hover_text(format!("Открыть в браузере {}", ETRUST_CHECK_URL))
+                .on_hover_text(format!(
+                    "Открыть {}: документы и подписи из списка загрузятся автоматически, проверка запустится",
+                    ETRUST_CHECK_URL
+                ))
                 .clicked()
             {
-                open_external(ETRUST_CHECK_URL);
-                self.message =
-                    "Открыта страница проверки подписи на e-trust.gosuslugi.ru".to_string();
+                self.open_etrust_check(ui.ctx());
             }
         });
+        ui.add_space(6.0);
+        ui.add(
+            egui::Label::new(
+                RichText::new(&self.message)
+                    .font(theme::regular(11.5))
+                    .color(text_muted()),
+            )
+            .truncate(true),
+        );
 
-        ui.add_space(12.0);
+        ui.add_space(10.0);
         ui.columns(2, |cols| {
             self.verify_file_list(&mut cols[0], true);
             self.verify_file_list(&mut cols[1], false);
@@ -2729,6 +2742,78 @@ impl CryptoLineApp {
             file_display(&sig),
             file_display(&target)
         );
+    }
+
+    /// Открывает e-trust и автоматически загружает туда сопоставленные пары.
+    fn open_etrust_check(&mut self, ctx: &egui::Context) {
+        const MAX_PAIRS: usize = 8;
+        let pairs: Vec<(PathBuf, PathBuf)> = self
+            .verify_items
+            .iter()
+            .filter_map(|item| match (&item.doc, &item.sig) {
+                (Some(doc), Some(sig)) => Some((doc.clone(), sig.clone())),
+                _ => None,
+            })
+            .collect();
+
+        if pairs.is_empty() {
+            open_external(ETRUST_CHECK_URL);
+            self.message =
+                "Открыта страница проверки подписи на e-trust.gosuslugi.ru".to_string();
+            return;
+        }
+        if self.etrust_rx.is_some() {
+            self.message = "Открытие e-trust уже выполняется…".to_string();
+            return;
+        }
+
+        let total = pairs.len();
+        let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().take(MAX_PAIRS).collect();
+        let shown = pairs.len();
+        let (tx, rx) = mpsc::channel();
+        self.etrust_rx = Some(rx);
+        let ctx = ctx.clone();
+        self.message = if total > shown {
+            format!(
+                "Открываю e-trust.gosuslugi.ru: первые {} пар из {}…",
+                shown, total
+            )
+        } else {
+            format!(
+                "Открываю e-trust.gosuslugi.ru и запускаю проверку (пар: {})…",
+                shown
+            )
+        };
+        std::thread::spawn(move || {
+            let result = crate::etrust::open_and_check(&pairs);
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_etrust(&mut self) {
+        let Some(rx) = &self.etrust_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(result) => {
+                self.etrust_rx = None;
+                self.message = match result {
+                    Ok(text) => text,
+                    Err(error) => {
+                        open_external(ETRUST_CHECK_URL);
+                        format!(
+                            "Не удалось загрузить файлы автоматически ({}). Открыта страница e-trust.gosuslugi.ru",
+                            error
+                        )
+                    }
+                };
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.etrust_rx = None;
+            }
+        }
     }
 
     /// Проверяет все сопоставленные пары.
